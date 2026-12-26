@@ -400,7 +400,8 @@
       { date: 'v3.4', area: 'Map Visual Lenses', status: 'Done', text: 'Wired dynamic Congo Basin map lenses switching between Foods/Byprod (dominant resource color + value) and Organisms (dominant kingdom color + headcount).' },
       { date: 'v3.5', area: 'Chemotaxis (Restored)', status: 'Done', text: 'Restored runChemotaxis() inside simulationTick(): organisms actively seek food/inputs, track prey/hosts, move toward symbiotic partners, and escape toxins/T4 Phage.' },
       { date: 'v3.5', area: 'HGT Trait Sharing (Restored)', status: 'Done', text: 'Restored runHorizontalGeneTransfer() inside simulationTick(): co-habiting bacteria swap traits via plasmids, shown as HGT badges on Colony cards and logged in Lab & History Log.' },
-      { date: 'v3.5', area: 'Changelog Tab', status: 'Done', text: 'Added this Log tab tracking every requested update, addition, and change so nothing gets dropped during future edits.' }
+      { date: 'v3.5', area: 'Changelog Tab', status: 'Done', text: 'Added this Log tab tracking every requested update, addition, and change so nothing gets dropped during future edits.' },
+      { date: 'v3.6', area: 'Active HGT & Baseline Drift', status: 'Done', text: 'Wired extraTraits into simulationTick() so shared plasmids apply real effects (Acid Tolerance, EPS Biofilm, Heat Shield vs BIOME_BASELINES tempC, N2 Fixation, Photosyn, Siderophores, Methanogenesis) and added live Baseline Drift (ΔpH, ΔO₂) on the Map tab.' }
     ];
 
     /* =====================================================================
@@ -880,9 +881,16 @@
             }).join('')}
           </svg>
           <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-3 text-xs space-y-1">
-            <div class="flex items-center justify-between">
+            <div class="flex items-center justify-between flex-wrap gap-1">
               <span class="font-bold text-white">${rDef.name}</span>
-              <span class="text-emerald-300 font-mono">Cap: ${getEffectiveCap(selectedRegion)} | pH ${rd.ph} | O₂ ${rd.o2}%</span>
+              ${(() => {
+                const base = (typeof BIOME_BASELINES !== 'undefined' && BIOME_BASELINES.congo_basin?.zones?.[selectedRegion]?.abioticBaseline) || rDef;
+                const dPh = Math.round((rd.ph - base.ph) * 100) / 100;
+                const dO2 = Math.round((rd.o2 - base.o2) * 10) / 10;
+                const phStr = dPh === 0 ? '' : ` (${dPh > 0 ? '+' : ''}${dPh})`;
+                const o2Str = dO2 === 0 ? '' : ` (${dO2 > 0 ? '+' : ''}${dO2}%)`;
+                return `<span class="text-emerald-300 font-mono text-[10px]">Cap ${getEffectiveCap(selectedRegion)} | pH ${rd.ph}${phStr} | O₂ ${rd.o2}%${o2Str}${base.tempC !== undefined ? ` | ${base.tempC}°C` : ''}</span>`;
+              })()}
             </div>
             <p class="text-[11px] text-slate-400">${rDef.desc}</p>
           </div>
@@ -1114,6 +1122,13 @@
         const rd = state.regionData[org.region];
         if (!rd) continue;
 
+        // Combine innate traits + HGT-acquired plasmid traits so shared plasmids actually work
+        const allTraits = [...(def.traits || []), ...(org.extraTraits || [])];
+        const hasTrait = (t) => allTraits.includes(t);
+        const baseline = (typeof BIOME_BASELINES !== 'undefined' && BIOME_BASELINES.congo_basin?.zones?.[org.region]?.abioticBaseline) || {};
+        const zoneTemp = baseline.tempC ?? 25;
+        const zoneLight = baseline.light ?? 20;
+
         let throttle = 1.0;
         for (const [k, v] of Object.entries(def.inputs || {})) {
           const need = (v / def.cycleSec) * org.count * org.focus * dt;
@@ -1121,7 +1136,22 @@
             throttle = Math.min(throttle, (rd.resources[k] || 0) / need);
           }
         }
-        org.throttle = throttle;
+
+        // Biome baseline & environmental stress modifiers (mitigated by HGT traits)
+        if (zoneTemp >= 55 && !hasTrait('Heat Shield') && !hasTrait('Taq Stability') && !hasTrait('Silica Crust')) {
+          throttle *= 0.65; // geothermal stress without heat plasmid
+        }
+        if (rd.ph < 5.2 && !hasTrait('Acid Tolerance') && !hasTrait('Acid Buffering')) {
+          throttle *= 0.78; // acidic stress without acid plasmid
+        }
+        if ((rd.resources.waste || 0) > 12 && !hasTrait('Efflux Pump') && !hasTrait('EPS Biofilm') && !hasTrait('EPS Slime')) {
+          throttle *= 0.85; // toxin stress without biofilm/efflux plasmid
+        }
+        if (hasTrait('Siderophores') || hasTrait('Efflux Pump')) {
+          throttle = Math.min(1.15, throttle * 1.15); // +15% nutrient uptake / toxin resilience
+        }
+
+        org.throttle = Math.min(1, throttle);
 
         if (throttle > 0) {
           for (const [k, v] of Object.entries(def.inputs || {})) {
@@ -1132,6 +1162,25 @@
             const add = (v / def.cycleSec) * org.count * org.focus * dt * throttle;
             rd.resources[k] = (rd.resources[k] || 0) + add;
           }
+
+          // Active HGT bonus metabolic effects from acquired plasmids
+          const scale = org.count * dt * 0.03;
+          if (hasTrait('N2 Fixation') || hasTrait('Nitrogenase')) {
+            rd.resources.nitrogen += scale * 1.2;
+          }
+          if (hasTrait('Oxygenic Photosyn') && zoneLight >= 40) {
+            rd.resources.glucose += scale * 1.0;
+            rd.resources.oxygen += scale * 0.8;
+          }
+          if ((hasTrait('Methanogenesis') || hasTrait('Acid Buffering')) && rd.resources.waste > 2) {
+            const consumed = Math.min(rd.resources.waste, scale * 1.5);
+            rd.resources.waste -= consumed;
+            rd.resources.atp += consumed * 0.8;
+            if (rd.ph < (baseline.ph ?? 6.0)) {
+              rd.ph = Math.min(7.0, Math.round((rd.ph + dt * 0.004) * 100) / 100);
+            }
+          }
+
           org.progress = (org.progress + (dt * throttle) / def.cycleSec) % 1;
         }
 

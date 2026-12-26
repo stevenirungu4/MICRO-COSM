@@ -1,0 +1,1497 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#070b14" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="manifest.json" />
+  <title>MICRO-COSM: Bacterial World</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: #070b14;
+      color: #e2e8f0;
+      -webkit-tap-highlight-color: transparent;
+    }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #0f172a; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+    .glass {
+      background: rgba(15, 23, 42, 0.78);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(51, 65, 85, 0.65);
+    }
+    .pulse-ring {
+      animation: pulseRing 2.6s infinite;
+    }
+    @keyframes pulseRing {
+      0% { r: 10; opacity: 0.9; }
+      70% { r: 22; opacity: 0; }
+      100% { r: 22; opacity: 0; }
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col overflow-x-hidden pb-16">
+
+  <!-- Sticky Global Resource Header -->
+  <header class="sticky top-0 z-30 glass border-b border-slate-800 px-3 py-2">
+    <div class="max-w-5xl mx-auto flex flex-col gap-2">
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <div class="w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]"></div>
+          <h1 class="text-sm sm:text-base font-bold tracking-tight text-white">MICRO-COSM <span class="text-emerald-400 font-normal text-xs hidden sm:inline">| Congo Basin</span></h1>
+        </div>
+        <!-- Speed Controls -->
+        <div class="flex items-center gap-1 bg-slate-900/90 p-1 rounded-lg border border-slate-700/70">
+          <button onclick="setSpeed(0)" id="spd-0" class="px-2 py-1 text-xs rounded-md font-semibold transition">II</button>
+          <button onclick="setSpeed(1)" id="spd-1" class="px-2 py-1 text-xs rounded-md font-semibold transition">1x</button>
+          <button onclick="setSpeed(2)" id="spd-2" class="px-2 py-1 text-xs rounded-md font-semibold transition">2x</button>
+          <button onclick="setSpeed(5)" id="spd-5" class="px-2 py-1 text-xs rounded-md font-semibold transition">5x</button>
+        </div>
+      </div>
+
+      <!-- Global Summed Resources -->
+      <div class="grid grid-cols-3 sm:grid-cols-6 gap-1.5 text-[11px]" id="global-resources">
+        <!-- Populated by JS -->
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content Container -->
+  <main class="flex-1 w-full max-w-5xl mx-auto px-3 py-3">
+    <!-- Tab Navigation -->
+    <nav class="flex gap-1.5 overflow-x-auto pb-2 mb-3 no-scrollbar" id="tab-nav">
+      <button onclick="switchTab('map')" id="tab-btn-map" class="px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap border transition">Map</button>
+      <button onclick="switchTab('colonies')" id="tab-btn-colonies" class="px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap border transition">Colonies</button>
+      <button onclick="switchTab('interactions')" id="tab-btn-interactions" class="px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap border transition">Web</button>
+      <button onclick="switchTab('metabolism')" id="tab-btn-metabolism" class="px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap border transition">Metab</button>
+      <button onclick="switchTab('controls')" id="tab-btn-controls" class="px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap border transition">Lab</button>
+      <button onclick="switchTab('codex')" id="tab-btn-codex" class="px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap border transition">Codex</button>
+      <button onclick="switchTab('ideas')" id="tab-btn-ideas" class="px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap border transition">Ideas</button>
+      <button onclick="switchTab('changelog')" id="tab-btn-changelog" class="px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap border transition">Log</button>
+    </nav>
+
+    <!-- Tab Panels -->
+    <section id="panel-map" class="space-y-3"></section>
+    <section id="panel-colonies" class="space-y-3 hidden"></section>
+    <section id="panel-interactions" class="space-y-3 hidden"></section>
+    <section id="panel-metabolism" class="space-y-3 hidden"></section>
+    <section id="panel-controls" class="space-y-3 hidden"></section>
+    <section id="panel-codex" class="space-y-3 hidden"></section>
+    <section id="panel-ideas" class="space-y-3 hidden"></section>
+    <section id="panel-changelog" class="space-y-3 hidden"></section>
+  </main>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-xl bg-slate-800 border border-emerald-500/50 text-emerald-200 text-xs font-medium shadow-xl opacity-0 pointer-events-none transition-opacity duration-300"></div>
+
+  <script>
+    /* =====================================================================
+     * 1. STATIC BLUEPRINTS (Never mutate these at runtime!)
+     * ===================================================================== */
+    const SAVE_KEY = 'microcosm_rainforest_v3';
+    const CUSTOM_IDEAS_KEY = 'microcosm_custom_ideas_v1';
+    const CLOUD_URL_KEY = 'microcosm_cloud_url_v1';
+    const TICK_HZ = 10;
+
+    const RESOURCE_META = {
+      biomass:  { label: 'BIO',  name: 'Biomass',             color: '#34d399', desc: 'Organic structural matter formed by growth and decomposition.' },
+      glucose:  { label: 'GLU',  name: 'Glucose / Sugars',    color: '#fbbf24', desc: 'Primary fast-energy carbon source from canopy photosynthesis & litter.' },
+      nitrogen: { label: 'NIT',  name: 'Nitrogen (NH₄/NO₃)',  color: '#60a5fa', desc: 'Essential building block for proteins, enzymes, and DNA synthesis.' },
+      oxygen:   { label: 'O₂',   name: 'Oxygen',              color: '#38bdf8', desc: 'Electron acceptor required by aerobes; toxic to strict anaerobes.' },
+      atp:      { label: 'ATP',  name: 'ATP (Energy)',        color: '#a78bfa', desc: 'Universal cellular energy currency driving synthesis and transport.' },
+      waste:    { label: 'TOX',  name: 'Toxins / Acids',      color: '#fb7185', desc: 'Combined organic acids, sulfides, and antagonistic secondary metabolites.' }
+    };
+
+    const REGION_DEFS = {
+      canopy: {
+        id: 'canopy', name: 'Canopy', short: 'Canopy', x: 180, y: 65,
+        o2: 21, ph: 6.4, fungalDom: 15, carryingCap: 45,
+        desc: 'Sunlit upper foliage rich in photosynthetic sugars and atmospheric O₂.'
+      },
+      spire: {
+        id: 'spire', name: 'Fungal Spire', short: 'Spire', x: 325, y: 120,
+        o2: 18, ph: 5.5, fungalDom: 75, carryingCap: 55,
+        desc: 'Towering fruiting-body hub acting as a major mycelial trade nexus.'
+      },
+      rhizosphere: {
+        id: 'rhizosphere', name: 'Rhizosphere', short: 'Rhizo', x: 175, y: 175,
+        o2: 15, ph: 6.1, fungalDom: 65, carryingCap: 65,
+        desc: 'Root-fungal interface where mycorrhizal highways exchange N and GLU.'
+      },
+      humus: {
+        id: 'humus', name: 'Humus Floor', short: 'Humus', x: 75, y: 245,
+        o2: 12, ph: 5.8, fungalDom: 45, carryingCap: 60,
+        desc: 'Nutrient-dense leaf litter engineered by saprotrophs and Bacillus biofilms.'
+      },
+      swamp: {
+        id: 'swamp', name: 'Anoxic Swamp', short: 'Swamp', x: 245, y: 280,
+        o2: 3, ph: 4.9, fungalDom: 20, carryingCap: 55,
+        desc: 'Waterlogged peat mire ruled by fermenting anaerobes and methanogens.'
+      },
+      hydro_vent: {
+        id: 'hydro_vent', name: 'Albertine Rift Vent', short: 'Rift Vent', x: 370, y: 255,
+        o2: 5, ph: 6.8, fungalDom: 10, carryingCap: 40,
+        desc: 'Geothermal hot spring along the Congo eastern rift hosting thermophiles.'
+      }
+    };
+
+    const HIGHWAY_LINKS = [
+      { id: 'canopy_rhizo', a: 'canopy',      b: 'rhizosphere', defaultBw: 0.6 },
+      { id: 'canopy_spire', a: 'canopy',      b: 'spire',       defaultBw: 0.4 },
+      { id: 'spire_rhizo',  a: 'spire',       b: 'rhizosphere', defaultBw: 0.8 },
+      { id: 'rhizo_humus',  a: 'rhizosphere', b: 'humus',       defaultBw: 0.7 },
+      { id: 'rhizo_swamp',  a: 'rhizosphere', b: 'swamp',       defaultBw: 0.5 },
+      { id: 'humus_swamp',  a: 'humus',       b: 'swamp',       defaultBw: 0.4 },
+      { id: 'spire_vent',   a: 'spire',       b: 'hydro_vent',  defaultBw: 0.3 },
+      { id: 'swamp_vent',   a: 'swamp',       b: 'hydro_vent',  defaultBw: 0.35 }
+    ];
+
+    const SPECIFIC_TOXINS = [
+      { name: 'Pyocyanin & HCN', producer: 'Pseudomonas', target: 'Aspergillus & rival aerobes', trigger: 'Quorum (×10) or Iron scarcity', effect: 'Reactive oxygen stress; -12% rival efficiency.' },
+      { name: 'Butyric Acid & Neurotoxins', producer: 'Clostridium', target: 'Aerobes', trigger: 'Anaerobic fermentation + Quorum', effect: 'Sharply lowers swamp pH; feeds Methanogens.' },
+      { name: 'Citric & Oxalic Acid', producer: 'Aspergillus niger', target: 'Sensitive bacteria', trigger: 'Spire colonization + Quorum', effect: 'Dissolves minerals for fungi while acidifying soil.' },
+      { name: 'Surfactin / Bacitracin', producer: 'Bacillus', target: 'Rival bacteria & fungi', trigger: 'Biofilm defense at Quorum', effect: 'Membrane disruption in humus layer.' },
+      { name: 'Gliotoxin & Chitinase', producer: 'Trichoderma', target: 'Armillaria & Aspergillus', trigger: 'Mycoparasitic contact', effect: 'Dissolves rival fungal chitin walls.' },
+      { name: 'Sulfide & Silica Crusts', producer: 'Thermus', target: 'Mesophilic microbes', trigger: 'Continuous geothermal metabolism', effect: 'Mineral barrier excluding non-thermophiles.' },
+      { name: 'Methane (CH₄)', producer: 'Methanogens', target: 'Byproduct (Stabilizer)', trigger: 'Consuming Clostridium acids', effect: 'Buffers swamp pH and prevents acid lock.' },
+      { name: 'Endolysins / Holins', producer: 'T4 Phage & Mycovirus', target: 'Host cell walls', trigger: 'Lytic burst cycle', effect: 'Ruptures hosts to release GLU, NIT, and ATP.' }
+    ];
+
+    const USABLE_COMPOUNDS = [
+      { name: 'EPS Biofilm / Slime', source: 'Bacillus, Pseudomonas', effect: 'At Quorum (×10), grants 50% shielding against phage lysis and acid spikes.' },
+      { name: 'Siderophores', source: 'Pseudomonas', effect: 'Chelates iron from competitors, boosting local nutrient uptake.' },
+      { name: 'Fixed Nitrogen (NH₄⁺)', source: 'Rhizobium', effect: 'Feeds fungal highways and canopy plants via rhizosphere exchange.' },
+      { name: 'Organic Acids (Acetate/Butyrate)', source: 'Clostridium', effect: 'Lowers local pH and serves as primary feedstock for Methanogens.' },
+      { name: 'Glomalin Protein', source: 'Glomus (Mycorrhiza)', effect: 'Binds soil aggregates and stabilizes fungal highway transport.' }
+    ];
+
+    const ORGANISM_DEFS = [
+      {
+        id: 'cyanobacteria', name: 'Cyanobacteria', group: 'bacteria', role: 'Phototroph',
+        defaultRegion: 'canopy', startCount: 3, cycleSec: 3.0, sporeFormer: false,
+        cost: { biomass: 5, nitrogen: 2 },
+        inputs: { nitrogen: 0.2 }, outputs: { glucose: 0.8, oxygen: 0.7, atp: 0.4, biomass: 0.2 },
+        traits: ['Oxygenic Photosyn', 'Nitrogenase', 'EPS Slime', 'Gas Vesicles'],
+        desc: 'Light-harvesting pioneer flooding the canopy with glucose and oxygen.',
+        symbiotic: ['Glomus', 'Pseudomonas'], predators: ['T4 Phage', 'Amoebae'], competitors: ['Chloroflexi']
+      },
+      {
+        id: 'rhizobium', name: 'Rhizobium', group: 'bacteria', role: 'N-Fixer',
+        defaultRegion: 'rhizosphere', startCount: 2, cycleSec: 3.5, sporeFormer: false,
+        cost: { biomass: 6, glucose: 4 },
+        inputs: { glucose: 0.35, atp: 0.15 }, outputs: { nitrogen: 0.85, biomass: 0.2 },
+        traits: ['N2 Fixation', 'Nod Factor', 'Root Adhesion', 'EPS Biofilm'],
+        desc: 'Fixes atmospheric N₂ into bioavailable nitrogen inside root zones.',
+        symbiotic: ['Glomus', 'Canopy Flora'], predators: ['T4 Phage', 'Nematodes'], competitors: ['Bacillus']
+      },
+      {
+        id: 'pseudomonas', name: 'Pseudomonas', group: 'bacteria', role: 'Aerobe Alchemist',
+        defaultRegion: 'humus', startCount: 2, cycleSec: 2.8, sporeFormer: false,
+        cost: { biomass: 8, glucose: 5 },
+        inputs: { glucose: 0.4, oxygen: 0.3 }, outputs: { atp: 0.65, waste: 0.35, biomass: 0.25 },
+        traits: ['Siderophores', 'Efflux Pump', 'EPS Biofilm', 'Pyocyanin'],
+        toxinInfo: { name: 'Pyocyanin & HCN', targets: ['aspergillus', 'bacillus'], trigger: 'Quorum (×10) / iron stress' },
+        desc: 'Versatile saboteur using siderophores and pigments to dominate aerated humus.',
+        symbiotic: ['Cyanobacteria'], predators: ['T4 Phage', 'Amoebae'], competitors: ['Bacillus', 'Aspergillus']
+      },
+      {
+        id: 'bacillus', name: 'Bacillus subtilis', group: 'bacteria', role: 'Biofilm Mason',
+        defaultRegion: 'humus', startCount: 2, cycleSec: 3.2, sporeFormer: true,
+        cost: { biomass: 7, glucose: 4 },
+        inputs: { glucose: 0.3, oxygen: 0.2 }, outputs: { biomass: 0.35, atp: 0.4, waste: 0.25 },
+        traits: ['Endospore', 'EPS Biofilm', 'Surfactin', 'Quorum Signal'],
+        toxinInfo: { name: 'Surfactin / Bacitracin', targets: ['pseudomonas', 'armillaria'], trigger: 'Biofilm defense at Quorum' },
+        desc: 'Builds resilient humus biofilms and hibernates as an endospore during crashes.',
+        symbiotic: ['Glomus'], predators: ['T4 Phage', 'Nematodes'], competitors: ['Pseudomonas']
+      },
+      {
+        id: 'clostridium', name: 'Clostridium', group: 'bacteria', role: 'Anaerobe Sleeper',
+        defaultRegion: 'swamp', startCount: 2, cycleSec: 3.4, sporeFormer: true,
+        cost: { biomass: 6, glucose: 4 },
+        inputs: { glucose: 0.45 }, outputs: { waste: 0.55, atp: 0.35, biomass: 0.2 },
+        traits: ['Endospore', 'Fermentation', 'Acid Tolerance', 'Neurotoxin'],
+        toxinInfo: { name: 'Butyric Acid', targets: ['pseudomonas', 'bacillus'], trigger: 'Anaerobic fermentation' },
+        desc: 'Thrives without O₂, fermenting swamp sugars into acidic byproducts.',
+        symbiotic: ['Methanogens'], predators: ['T4 Phage'], competitors: ['Pseudomonas']
+      },
+      {
+        id: 'methanogens', name: 'Methanogens', group: 'bacteria', role: 'Archaea Stabilizer',
+        defaultRegion: 'swamp', startCount: 1, cycleSec: 4.0, sporeFormer: false,
+        cost: { biomass: 9, nitrogen: 3 },
+        inputs: { waste: 0.5 }, outputs: { atp: 0.5, biomass: 0.25, glucose: 0.15 },
+        traits: ['Methanogenesis', 'Acid Buffering', 'Strict Anaerobe'],
+        toxinInfo: { name: 'Methane (CH₄)', targets: [], trigger: 'Acid consumption byproduct' },
+        desc: 'Consumes organic acids and waste to produce clean ATP and stabilize swamp pH.',
+        symbiotic: ['Clostridium'], predators: ['Extreme O₂'], competitors: ['Sulfate Reducers']
+      },
+      {
+        id: 'thermus', name: 'Thermus aquaticus', group: 'bacteria', role: 'Thermophile',
+        defaultRegion: 'hydro_vent', startCount: 2, cycleSec: 3.0, sporeFormer: true,
+        cost: { biomass: 10, atp: 5 },
+        inputs: { nitrogen: 0.2, waste: 0.2 }, outputs: { atp: 0.7, biomass: 0.3, waste: 0.15 },
+        traits: ['Taq Stability', 'Silica Crust', 'Heat Shield'],
+        toxinInfo: { name: 'Sulfide & Silica Crusts', targets: ['cyanobacteria', 'glomus'], trigger: 'Continuous geothermal growth' },
+        desc: 'Extremophile thriving in Albertine Rift hot springs and mineralized mats.',
+        symbiotic: ['Rift Minerals'], predators: ['Heat-adapted Phage'], competitors: ['Mesophiles']
+      },
+      {
+        id: 'glomus', name: 'Glomus (Mycorrhiza)', group: 'fungi', role: 'Highway Builder',
+        defaultRegion: 'rhizosphere', startCount: 2, cycleSec: 4.2, sporeFormer: false,
+        cost: { biomass: 10, glucose: 6 },
+        inputs: { glucose: 0.4, nitrogen: 0.15 }, outputs: { biomass: 0.45, atp: 0.5 },
+        traits: ['Mycelial Web', 'Glomalin', 'P-Solubilization'],
+        desc: 'Forms the primary fungal highway network shuttling nutrients across regions.',
+        symbiotic: ['Rhizobium', 'Cyanobacteria'], predators: ['Mycovirus', 'Springtails'], competitors: ['Armillaria']
+      },
+      {
+        id: 'aspergillus', name: 'Aspergillus niger', group: 'fungi', role: 'Acid Saprotroph',
+        defaultRegion: 'spire', startCount: 1, cycleSec: 3.8, sporeFormer: false,
+        cost: { biomass: 9, glucose: 5 },
+        inputs: { glucose: 0.45, oxygen: 0.25 }, outputs: { waste: 0.45, nitrogen: 0.25, biomass: 0.3 },
+        traits: ['Citric Acid', 'Spore Cloud', 'EPS Matrix'],
+        toxinInfo: { name: 'Citric & Oxalic Acid', targets: ['rhizobium', 'bacillus'], trigger: 'Spire colonization + Quorum' },
+        desc: 'Acidifies fungal spire territory to dissolve bound minerals.',
+        symbiotic: ['Decay Guilds'], predators: ['Trichoderma', 'Mycovirus'], competitors: ['Pseudomonas']
+      },
+      {
+        id: 'trichoderma', name: 'Trichoderma', group: 'fungi', role: 'Mycoparasite',
+        defaultRegion: 'spire', startCount: 1, cycleSec: 3.6, sporeFormer: false,
+        cost: { biomass: 11, nitrogen: 4 },
+        inputs: { biomass: 0.25, oxygen: 0.2 }, outputs: { nitrogen: 0.45, glucose: 0.35, waste: 0.2 },
+        traits: ['Gliotoxin', 'Chitinase', 'Root Guard'],
+        toxinInfo: { name: 'Gliotoxin & Chitinase', targets: ['aspergillus', 'armillaria'], trigger: 'Mycoparasitic contact' },
+        desc: 'Hunts rival fungi using chitinase enzymes while shielding plant roots.',
+        symbiotic: ['Rhizobium'], predators: ['Springtails'], competitors: ['Aspergillus']
+      },
+      {
+        id: 'armillaria', name: 'Armillaria', group: 'fungi', role: 'Honey Fungus',
+        defaultRegion: 'humus', startCount: 1, cycleSec: 4.5, sporeFormer: false,
+        cost: { biomass: 14, glucose: 8 },
+        inputs: { biomass: 0.3, oxygen: 0.2 }, outputs: { glucose: 0.5, nitrogen: 0.3, biomass: 0.35 },
+        traits: ['Rhizomorphs', 'Lignin Decay', 'Bioluminescence'],
+        desc: 'Sprawling humus decomposer forming dark subterranean mycelial cords.',
+        symbiotic: ['None (Opportunistic)'], predators: ['Trichoderma', 'Mycovirus'], competitors: ['Glomus']
+      },
+      {
+        id: 't4_phage', name: 'T4 Bacteriophage', group: 'virus', role: 'Lytic Predator',
+        defaultRegion: 'rhizosphere', startCount: 1, cycleSec: 2.5, sporeFormer: false,
+        cost: { biomass: 6, atp: 4 },
+        inputs: { biomass: 0.2 }, outputs: { nitrogen: 0.4, glucose: 0.35, atp: 0.3 },
+        traits: ['Endolysin', 'Tail Fibers', 'Kill-the-Winner'],
+        toxinInfo: { name: 'Endolysins / Holins', targets: ['pseudomonas', 'rhizobium', 'bacillus'], trigger: 'High host density' },
+        desc: 'Ruptures dense bacterial monocultures, recycling nutrients back into the pool.',
+        symbiotic: ['Ecosystem Diversity'], predators: ['EPS Biofilm'], competitors: ['Mycovirus']
+      },
+      {
+        id: 'mycovirus', name: 'Mycovirus', group: 'virus', role: 'Fungal Virus',
+        defaultRegion: 'spire', startCount: 1, cycleSec: 3.3, sporeFormer: false,
+        cost: { biomass: 7, atp: 4 },
+        inputs: { atp: 0.15 }, outputs: { nitrogen: 0.3, glucose: 0.25 },
+        traits: ['Hypovirulence', 'Persistent dsRNA'],
+        desc: 'Dampens fungal overgrowth and prevents any single spire fungus from taking over.',
+        symbiotic: ['Fungal Carriers'], predators: ['RNA Silencing'], competitors: ['T4 Phage']
+      },
+      {
+        id: 'amoebae', name: 'Amoebae', group: 'colonizer', role: 'Grazer / Cyst',
+        defaultRegion: 'humus', startCount: 1, cycleSec: 3.8, sporeFormer: true,
+        cost: { biomass: 12, oxygen: 5 },
+        inputs: { biomass: 0.3, oxygen: 0.2 }, outputs: { nitrogen: 0.45, atp: 0.35 },
+        traits: ['Phagocytosis', 'Cyst Dormancy', 'Chemotaxis'],
+        desc: 'Secondary colonizer grazing dense bacterial lawns; encysts under acid stress.',
+        symbiotic: ['Soil Turnover'], predators: ['Nematodes'], competitors: ['T4 Phage']
+      },
+      {
+        id: 'nematodes', name: 'Nematodes', group: 'colonizer', role: 'Micro-Hunter',
+        defaultRegion: 'rhizosphere', startCount: 1, cycleSec: 4.4, sporeFormer: false,
+        cost: { biomass: 15, nitrogen: 6 },
+        inputs: { biomass: 0.35, oxygen: 0.25 }, outputs: { nitrogen: 0.55, glucose: 0.25 },
+        traits: ['Stylet Feeding', 'Aerating Burrows'],
+        desc: 'Grazes rhizosphere bacteria and amoebae, unlocking trapped nitrogen.',
+        symbiotic: ['Fungal Highways'], predators: ['Trapping Fungi'], competitors: ['Springtails']
+      },
+      {
+        id: 'springtails', name: 'Springtails', group: 'colonizer', role: 'Spore Tender',
+        defaultRegion: 'spire', startCount: 1, cycleSec: 4.2, sporeFormer: false,
+        cost: { biomass: 14, glucose: 6 },
+        inputs: { biomass: 0.25, glucose: 0.25 }, outputs: { nitrogen: 0.4, biomass: 0.3 },
+        traits: ['Spore Dispersal', 'Chitin Grazing'],
+        desc: 'Tiny arthropods grazing fungal fruiting bodies and dispersing spores.',
+        symbiotic: ['Glomus', 'Armillaria'], predators: ['Mites'], competitors: ['Nematodes']
+      }
+    ];
+
+    const DEFAULT_IDEAS = [
+      { id: 'i1', category: 'Biology', title: '1. Making Microorganisms Bigger (Sci-Fi + Magic)', body: 'Scaffolding over solid cytoplasm (silica/chitin struts), metabolic gradients acting as hydraulic ley-lines, symbiotic compartmentalization, and mana-assisted diffusion.' },
+      { id: 'i2', category: 'Mechanics', title: '2. Microbial Traits as Powers', body: 'Horizontal gene transfer (plasmids) as spell-swapping; antibiotic efflux pumps as null-warding; quorum sensing & biofilms as hive-mind resonance; protein synthesis as living alchemy.' },
+      { id: 'i3', category: 'Narrative', title: '3. Hidden-Scale Blind POV Chase', body: 'Reader assumes a mythic fantasy chase until the reveal (bacterium vs. immune system). Chemotaxis = magnetic calling; antibodies = curses tagging prey for macrophages.' },
+      { id: 'i4', category: 'Eldritch', title: '4. Bacteria as Shadows of Eldritch Demons', body: 'Microbes are 3D shadows cast by higher-dimensional demons. Antibiotics act as banishment rituals; quorum sensing acts as a ritual summoning threshold.' },
+      { id: 'i5', category: 'Eldritch', title: '5. Bacterial-Family Demon Pantheon', body: 'Enterobacteriaceae (Scribe), Staphylococcaceae (Fortress-Maker), Pseudomonadaceae (Saboteur), Streptomycetaceae (Arms Dealer), Clostridiaceae (Sleeper), Vibrio (Dream-Weaver).' },
+      { id: 'i6', category: 'Eldritch', title: '6. Demon Motives: Loosh & Managed Chronicity', body: 'Demons dial virulence to keep hosts alive as walking labs and energy farms rather than burning them out too fast.' },
+      { id: 'i7', category: 'Biology', title: '7. The Microbial Realm / Planet', body: 'Monstrous fungal continents forming tectonic roots, bacterial biofilm archipelagos, symbiotic flora megafauna, and anoxic deep oceans.' },
+      { id: 'i8', category: 'Mechanics', title: '8. Metabolic Guilds & Landscape Engineering', body: 'Aerobes build crusted loams; Anaerobes create peat mires; Thermophiles build travertine terraces; Chemolithotrophs carve acid-leached badlands.' }
+    ];
+
+    // Read-only Encyclopedia Data (zero impact on simulationTick or localStorage saves)
+    const ENCYCLOPEDIA_DATA = [
+      // Congo Basin — Bacteria & Archaea (12)
+      { biome: 'Congo Basin', group: 'Bacteria', name: 'Cyanobacteria', niche: 'Phototroph (Canopy)', compounds: 'O₂, Glucose, EPS Slime', notes: 'Primary canopy producer; feeds Glomus & Pseudomonas.' },
+      { biome: 'Congo Basin', group: 'Bacteria', name: 'Bradyrhizobium / Rhizobium', niche: 'N-Fixer (Rhizosphere)', compounds: 'NH₄⁺, Nod Factors', notes: 'Symbiotic with roots & mycorrhizae; fuels forest growth.' },
+      { biome: 'Congo Basin', group: 'Bacteria', name: 'Pseudomonas', niche: 'Aerobe Alchemist (Humus)', compounds: 'Pyocyanin, HCN, Siderophores', notes: 'Chelates iron; inhibits Aspergillus & rival aerobes at Quorum.' },
+      { biome: 'Congo Basin', group: 'Bacteria', name: 'Bacillus subtilis', niche: 'Biofilm Mason (Humus)', compounds: 'Surfactin, Bacitracin, Endospores', notes: 'Builds humus biofilms; hibernates during acid/starvation spikes.' },
+      { biome: 'Congo Basin', group: 'Bacteria', name: 'Clostridium', niche: 'Anaerobe Sleeper (Swamp)', compounds: 'Butyric Acid, H₂, Neurotoxins', notes: 'Ferments swamp sugars; lowers pH; feeds Methanogens.' },
+      { biome: 'Congo Basin', group: 'Bacteria', name: 'Methanogens', niche: 'Archaea Stabilizer (Swamp)', compounds: 'Methane (CH₄)', notes: 'Consumes Clostridium acids to stabilize swamp pH.' },
+      { biome: 'Congo Basin', group: 'Bacteria', name: 'Thermus aquaticus', niche: 'Thermophile (Rift Vent)', compounds: 'Heat-stable enzymes, Silica crusts', notes: 'Dominates Albertine Rift hot springs; excludes mesophiles.' },
+      { biome: 'Congo Basin', group: 'Bacteria', name: 'Streptomyces', niche: 'Arms Dealer (Humus/Rhizo)', compounds: 'Streptomycin, Geosmin, Antifungals', notes: 'Soil bacterium producing natural antibiotics to guard territory.' },
+      { biome: 'Congo Basin', group: 'Bacteria', name: 'Nitrospira', niche: 'Nitrite Oxidizer (Humus/Rhizo)', compounds: 'Nitrate (NO₃⁻)', notes: 'Completes nitrogen cycle by converting toxic nitrite to nitrate.' },
+      { biome: 'Congo Basin', group: 'Bacteria', name: 'Acidobacteria', niche: 'Acid Specialist (Swamp/Humus)', compounds: 'EPS Polysaccharides, Slow enzymes', notes: 'Thrives in acidic Congo soils (pH 4.5–5.5); outlasts faster bloomers.' },
+      { biome: 'Congo Basin', group: 'Bacteria', name: 'Desulfovibrio', niche: 'Sulfate Reducer (Swamp/Vent)', compounds: 'Hydrogen Sulfide (H₂S)', notes: 'Produces toxic sulfide gas in deep anoxic peat and Rift Vent fringes.' },
+      { biome: 'Congo Basin', group: 'Bacteria', name: 'Methylococcus', niche: 'Methane Eater (Swamp Surface)', compounds: 'CO₂, Formaldehyde intermediates', notes: 'Eats CH₄ rising from Methanogens, forming a biological methane cap.' },
+      // Congo Basin — Fungi (7)
+      { biome: 'Congo Basin', group: 'Fungi', name: 'Glomus (Mycorrhiza)', niche: 'Highway Builder (Rhizo)', compounds: 'Glomalin protein, Mycelial cords', notes: 'Builds nutrient-trading fungal highways between zones.' },
+      { biome: 'Congo Basin', group: 'Fungi', name: 'Aspergillus niger', niche: 'Acid Saprotroph (Spire)', compounds: 'Citric & Oxalic Acid, Mycotoxins', notes: 'Dissolves bound minerals; acidifies Fungal Spire territory.' },
+      { biome: 'Congo Basin', group: 'Fungi', name: 'Trichoderma', niche: 'Mycoparasite (Spire/Rhizo)', compounds: 'Gliotoxin, Chitinase', notes: 'Dissolves rival fungal cell walls (Armillaria, Aspergillus).' },
+      { biome: 'Congo Basin', group: 'Fungi', name: 'Armillaria', niche: 'Honey Fungus (Humus)', compounds: 'Lignin enzymes, Rhizomorphs', notes: 'Heavy wood/humus decomposer competing with Glomus.' },
+      { biome: 'Congo Basin', group: 'Fungi', name: 'Termitomyces', niche: 'Symbiotic Comb Fungus', compounds: 'Simple sugars, N-rich nodules', notes: 'Cultivated exclusively inside subterranean Macrotermes termite mounds.' },
+      { biome: 'Congo Basin', group: 'Fungi', name: 'Metarhizium', niche: 'Entomopathogenic Fungus', compounds: 'Destruxins, Chitinase', notes: 'Infects and digests soil insects, recycling biomass into NIT.' },
+      { biome: 'Congo Basin', group: 'Fungi', name: 'Trametes (White-Rot)', niche: 'Lignin Breaker (Canopy/Humus)', compounds: 'Laccase, Manganese Peroxidase', notes: 'Breaks down tough tropical hardwoods so bacteria can eat cellulose.' },
+      // Congo Basin — Viruses (4)
+      { biome: 'Congo Basin', group: 'Viruses', name: 'T4 Bacteriophage', niche: 'Lytic Predator (All Zones)', compounds: 'Endolysins, Holins', notes: 'Enforces Kill-the-Winner balance on dense bacterial blooms.' },
+      { biome: 'Congo Basin', group: 'Viruses', name: 'Mycovirus', niche: 'Fungal Virus (Spire)', compounds: 'Hypovirulence dsRNA', notes: 'Dampens runaway fungal overgrowth on spires.' },
+      { biome: 'Congo Basin', group: 'Viruses', name: 'Cyanophage', niche: 'Canopy Algal Virus', compounds: 'Photosystem decoy proteins', notes: 'Controls Cyanobacteria blooms in sunlit canopy biofilms.' },
+      { biome: 'Congo Basin', group: 'Viruses', name: 'Giant Viruses (Mimivirus)', niche: 'Amoeba Virus (Swamp)', compounds: 'Complex metabolic proteins', notes: 'Infects grazing Amoebae, preventing grazers from wiping out bacteria.' },
+      // Congo Basin — Secondary Colonizers (4)
+      { biome: 'Congo Basin', group: 'Colonizers', name: 'Amoebae', niche: 'Grazer / Cyst (Humus/Swamp)', compounds: 'Ammonium (NH₄⁺)', notes: 'Grazes dense bacterial lawns; encysts under acid or starvation stress.' },
+      { biome: 'Congo Basin', group: 'Colonizers', name: 'Nematodes', niche: 'Micro-Hunter (Rhizosphere)', compounds: 'Nitrogenous waste (NH₄⁺)', notes: 'Feeds on bacteria, fungi, and amoebae while aerating soil pores.' },
+      { biome: 'Congo Basin', group: 'Colonizers', name: 'Ciliates (Paramecium)', niche: 'Filter Grazer (Swamp)', compounds: 'Excreted N & P', notes: 'Sweeps free-swimming bacteria out of waterlogged peat pockets.' },
+      { biome: 'Congo Basin', group: 'Colonizers', name: 'Rotifers', niche: 'Micro-Filterer (Canopy/Swamp)', compounds: 'Recycled detritus pellets', notes: 'Grazes microscopic algae and bacteria in damp moss and pools.' },
+      // Congo Basin — Insects & Micro-Arthropods (5)
+      { biome: 'Congo Basin', group: 'Insects', name: 'Springtails (Collembola)', niche: 'Spore Tender (Spire/Humus)', compounds: 'Dispersed spores, Chitin waste', notes: 'Grazes fungi while physically carrying spores across zones.' },
+      { biome: 'Congo Basin', group: 'Insects', name: 'Termites (Macrotermes)', niche: 'Ecosystem Engineer (Humus)', compounds: 'Lignin sugars, Comb mounds', notes: 'Farms Termitomyces and builds massive aerated soil mounds.' },
+      { biome: 'Congo Basin', group: 'Insects', name: 'Oribatid Mites', niche: 'Litter Shredder (Humus)', compounds: 'Shredded leaf detritus', notes: 'Breaks tough leaf litter into microscopic pieces for bacteria & fungi.' },
+      { biome: 'Congo Basin', group: 'Insects', name: 'Driver Ants (Dorylus)', niche: 'Apex Swarm (Forest Floor)', compounds: 'Nutrient carcasses', notes: 'Massive raids displace soil arthropods and trigger localized N spikes.' },
+      { biome: 'Congo Basin', group: 'Insects', name: 'Millipedes (Diplopoda)', niche: 'Detritivore (Humus)', compounds: 'Mineral-rich fecal pellets', notes: 'Consumes decaying wood/leaves, accelerating bacterial colonization.' },
+      // Future Biomes Starters
+      { biome: 'Amazon', group: 'Bacteria', name: 'Burkholderia', niche: 'Root/Gut Symbiont', compounds: 'Secondary metabolites', notes: 'Symbiotic with tropical roots and insect guts.' },
+      { biome: 'Amazon', group: 'Fungi', name: 'Ophiocordyceps', niche: 'Entomopathogenic Fungus', compounds: 'Neuroactive alkaloids', notes: 'Manipulates ant behavior to disperse spores from high canopy.' },
+      { biome: 'Amazon', group: 'Insects', name: 'Leafcutter Ants (Atta)', niche: 'Fungal Farmers', compounds: 'Cultivated biomass, Antibiotics', notes: 'Carries Pseudonocardia bacteria to protect Leucoagaricus gardens.' },
+      { biome: 'Urban Zone', group: 'Bacteria', name: 'Acidithiobacillus', niche: 'Sewer Crown Oxidizer', compounds: 'Sulfuric Acid (H₂SO₄)', notes: 'Oxidizes H₂S into acid that corrodes concrete sewer pipes.' },
+      { biome: 'Urban Zone', group: 'Bacteria', name: 'Ideonella sakaiensis', niche: 'Plastic Degrader', compounds: 'PETase', notes: 'Breaks down PET plastics in landfills and polluted waterways.' },
+      { biome: 'Urban Zone', group: 'Viruses', name: 'CrAssphage', niche: 'Sewage Bacteriophage', compounds: 'Viral shunt nutrients', notes: 'Hyper-abundant phage in human wastewater systems.' },
+      { biome: 'Marine Trench', group: 'Bacteria', name: 'Sulfurovum / Endoriftia', niche: 'Chemosynthetic Symbiont', compounds: 'Fixed Carbon from H₂S', notes: 'Fixes CO₂ inside giant tubeworm trophosomes at hydrothermal vents.' },
+      { biome: 'Marine Trench', group: 'Colonizers', name: 'Giant Tubeworm (Riftia)', niche: 'Vent Host Fauna', compounds: 'Sulfate waste flushing', notes: 'No mouth or gut; houses sulfur-oxidizing bacteria inside trophosome.' },
+      { biome: 'Marine Trench', group: 'Colonizers', name: 'Pompeii Worm', niche: 'Extreme Vent Fauna', compounds: 'Thermal mucus shield', notes: 'Wears a heat-shielding fleece of filamentous Epsilonproteobacteria.' }
+    ];
+
+    // Master Changelog of every requested update, addition & fix across this chat
+    const CHANGELOG_ENTRIES = [
+      { date: 'v3.0', area: 'Encyclopedia', status: 'Done', text: 'Created Google-Docs-ready Biome & Microbial Compendium (biome_microbial_compendium.md) covering Congo Basin (32 organisms across Bacteria, Fungi, Viruses, Colonizers, Insects) + starter lists for Amazon, Urban Zone, and Marine Trench.' },
+      { date: 'v3.1', area: 'In-Game Codex', status: 'Done', text: 'Added read-only Codex tab in index.html with biome filters, category filters, and search—zero impact on simulationTick or localStorage save size.' },
+      { date: 'v3.2', area: 'Background / Offline', status: 'Done', text: 'Added Offline Background Progress (lastTimestamp catch-up capped at 24h) with welcome-back toast and summary entry.' },
+      { date: 'v3.2', area: 'History Log', status: 'Done', text: 'Upgraded event feed to a timestamped Ecosystem History Log ([HH:MM:SS]) on both Planet and Congo Basin map views.' },
+      { date: 'v3.3', area: 'Hosting / PWA', status: 'Done', text: 'Created GitHub Pages hosting guide, manifest.json, and sw.js service worker; registered sw.js inside window.onload for standalone Android installation.' },
+      { date: 'v3.4', area: 'Quorum Effects', status: 'Done', text: 'Added active Quorum (×10) effects (Pyocyanin, EPS Biofilm, Butyric Acid, Citric Acid, Highway Reinforcement, O₂ Bloom) and neighbor reactions logged in the Ecosystem History Log.' },
+      { date: 'v3.4', area: 'Map Visual Lenses', status: 'Done', text: 'Wired dynamic Congo Basin map lenses switching between Foods/Byprod (dominant resource color + value) and Organisms (dominant kingdom color + headcount).' },
+      { date: 'v3.5', area: 'Chemotaxis (Restored)', status: 'Done', text: 'Restored runChemotaxis() inside simulationTick(): organisms actively seek food/inputs, track prey/hosts, move toward symbiotic partners, and escape toxins/T4 Phage.' },
+      { date: 'v3.5', area: 'HGT Trait Sharing (Restored)', status: 'Done', text: 'Restored runHorizontalGeneTransfer() inside simulationTick(): co-habiting bacteria swap traits via plasmids, shown as HGT badges on Colony cards and logged in Lab & History Log.' },
+      { date: 'v3.5', area: 'Changelog Tab', status: 'Done', text: 'Added this Log tab tracking every requested update, addition, and change so nothing gets dropped during future edits.' }
+    ];
+
+    /* =====================================================================
+     * 2. STATE & PERSISTENCE (v3 with offline progress & history log)
+     * ===================================================================== */
+    let state = null;
+    let customIdeas = [];
+    let currentTab = 'map';
+    let mapZoom = 'planet'; // 'planet' | 'congo'
+    let mapLens = 'foods';  // 'foods' | 'organisms'
+    let selectedRegion = 'rhizosphere';
+    let buyMode = 1;
+    let ideaFilter = 'All';
+    let ideaSearch = '';
+    let codexBiome = 'All';
+    let codexGroup = 'All';
+    let codexSearch = '';
+    let expandedProfiles = {};
+    let labTargetRegion = 'all';
+    let tickAccumulator = 0;
+    let chemotaxisTimer = 0;
+    let hgtTimer = 0;
+    let saveTimer = 0;
+    let quorumEffectTimer = 0;
+
+    function fmt(n) {
+      if (!isFinite(n)) return '0';
+      const abs = Math.abs(n);
+      if (abs >= 1e12) return n.toExponential(2);
+      if (abs >= 1e9) return (n / 1e9).toFixed(2) + 'B';
+      if (abs >= 1e6) return (n / 1e6).toFixed(2) + 'M';
+      if (abs >= 1e3) return (n / 1e3).toFixed(1) + 'k';
+      return (Math.round(n * 10) / 10).toString();
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      if (!el) return;
+      el.textContent = msg;
+      el.classList.remove('opacity-0', 'pointer-events-none');
+      el.classList.add('opacity-100');
+      clearTimeout(el._t);
+      el._t = setTimeout(() => {
+        el.classList.add('opacity-0', 'pointer-events-none');
+        el.classList.remove('opacity-100');
+      }, 2200);
+    }
+
+    function formatClock() {
+      const d = new Date();
+      return d.toTimeString().slice(0, 8);
+    }
+
+    function addEvent(msg) {
+      if (!state) return;
+      state.events = state.events || [];
+      state.events.unshift(`[${formatClock()}] ${msg}`);
+      if (state.events.length > 40) state.events.pop();
+    }
+
+    function createInitialState() {
+      const regionData = {};
+      for (const rId of Object.keys(REGION_DEFS)) {
+        const d = REGION_DEFS[rId];
+        regionData[rId] = {
+          ph: d.ph,
+          o2: d.o2,
+          fungalDom: d.fungalDom,
+          resources: {
+            biomass: 25,
+            glucose: rId === 'canopy' ? 40 : 20,
+            nitrogen: rId === 'rhizosphere' ? 25 : 12,
+            oxygen: d.o2 * 2,
+            atp: 15,
+            waste: rId === 'swamp' ? 12 : 4
+          }
+        };
+      }
+      const organisms = {};
+      for (const def of ORGANISM_DEFS) {
+        organisms[def.id] = {
+          count: def.startCount || 1,
+          region: def.defaultRegion,
+          focus: 1,
+          progress: 0,
+          growth: 0,
+          throttle: 1,
+          dormant: false,
+          extraTraits: []
+        };
+      }
+      const highways = {};
+      for (const h of HIGHWAY_LINKS) highways[h.id] = h.defaultBw;
+
+      return {
+        saveVersion: 3,
+        lastTimestamp: Date.now(),
+        speed: 1,
+        autoGrowthEnabled: true,
+        chemotaxisEnabled: true,
+        regionData,
+        organisms,
+        highways,
+        resources: { biomass: 0, glucose: 0, nitrogen: 0, oxygen: 0, atp: 0, waste: 0 },
+        activeFlows: [],
+        events: [`[${formatClock()}] Congo Basin & Albertine Rift Vent initialized.`],
+        hgtLog: []
+      };
+    }
+
+    function syncGlobalResources(s = state) {
+      const sum = { biomass: 0, glucose: 0, nitrogen: 0, oxygen: 0, atp: 0, waste: 0 };
+      for (const rId of Object.keys(s.regionData)) {
+        const r = s.regionData[rId].resources;
+        for (const k of Object.keys(sum)) sum[k] += (r[k] || 0);
+      }
+      s.resources = sum;
+    }
+
+    function saveGame(silent = false) {
+      try {
+        state.lastTimestamp = Date.now();
+        localStorage.setItem(SAVE_KEY, JSON.stringify(state));
+        localStorage.setItem(CUSTOM_IDEAS_KEY, JSON.stringify(customIdeas));
+        if (!silent) showToast('Saved locally!');
+      } catch (e) {
+        if (!silent) showToast('Save failed (storage full/blocked)');
+      }
+    }
+
+    function applyOfflineProgress(elapsedSec) {
+      if (elapsedSec < 5) return;
+      const cappedSec = Math.min(elapsedSec, 86400); // cap at 24h
+      const steps = Math.min(200, Math.max(1, Math.floor(cappedSec / 2)));
+      const stepDt = cappedSec / steps;
+      for (let i = 0; i < steps; i++) {
+        simulationTick(stepDt);
+      }
+      const mins = Math.floor(cappedSec / 60);
+      const secs = Math.floor(cappedSec % 60);
+      const label = mins > 0 ? `${mins}m ${secs}s` : `${secs}s`;
+      addEvent(`Offline progress simulated for ${label}.`);
+      showToast(`Welcome back! Simulated ${label} offline.`);
+    }
+
+    function loadGame() {
+      try {
+        const rawIdeas = localStorage.getItem(CUSTOM_IDEAS_KEY);
+        if (rawIdeas) customIdeas = JSON.parse(rawIdeas) || [];
+      } catch (e) { customIdeas = []; }
+
+      try {
+        const raw = localStorage.getItem(SAVE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          const base = createInitialState();
+          state = Object.assign(base, parsed);
+          state.regionData = Object.assign(base.regionData, parsed.regionData || {});
+          state.organisms = Object.assign(base.organisms, parsed.organisms || {});
+          state.highways = Object.assign(base.highways, parsed.highways || {});
+          state.events = Array.isArray(parsed.events) ? parsed.events : base.events;
+          state.hgtLog = Array.isArray(parsed.hgtLog) ? parsed.hgtLog : [];
+          syncGlobalResources(state);
+          if (parsed.lastTimestamp && state.speed > 0) {
+            const elapsed = (Date.now() - parsed.lastTimestamp) / 1000;
+            applyOfflineProgress(elapsed);
+          }
+          state.lastTimestamp = Date.now();
+          return;
+        }
+      } catch (e) {}
+      state = createInitialState();
+      syncGlobalResources(state);
+    }
+
+    function resetGame() {
+      state = createInitialState();
+      syncGlobalResources(state);
+      saveGame(true);
+      renderAll();
+      showToast('Simulation reset.');
+    }
+
+    function exportSaveCode() {
+      try {
+        const code = btoa(unescape(encodeURIComponent(JSON.stringify(state))));
+        const ta = document.createElement('textarea');
+        ta.value = code;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        showToast('Save code copied!');
+      } catch (e) {
+        showToast('Could not export save code');
+      }
+    }
+
+    function importSaveCode() {
+      const inp = document.getElementById('import-save-input');
+      const code = (inp?.value || '').trim();
+      if (!code) return showToast('Paste a save code first');
+      try {
+        const parsed = JSON.parse(decodeURIComponent(escape(atob(code))));
+        const base = createInitialState();
+        state = Object.assign(base, parsed);
+        syncGlobalResources(state);
+        saveGame(true);
+        renderAll();
+        showToast('Save imported!');
+      } catch (e) {
+        showToast('Invalid save code');
+      }
+    }
+
+    async function cloudSavePush() {
+      const url = getCloudUrl();
+      if (!url) return showToast('Enter your Apps Script URL first');
+      try {
+        state.lastTimestamp = Date.now();
+        const code = btoa(unescape(encodeURIComponent(JSON.stringify(state))));
+        await fetch(url, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ save: code }) });
+        showToast('Pushed to Google Sheet!');
+      } catch (e) {
+        showToast('Cloud push failed');
+      }
+    }
+
+    async function cloudSavePull() {
+      const url = getCloudUrl();
+      if (!url) return showToast('Enter your Apps Script URL first');
+      try {
+        const res = await fetch(url);
+        const data = await res.json();
+        if (data && data.save) {
+          const parsed = JSON.parse(decodeURIComponent(escape(atob(data.save))));
+          const base = createInitialState();
+          state = Object.assign(base, parsed);
+          syncGlobalResources(state);
+          saveGame(true);
+          renderAll();
+          showToast('Pulled from Google Sheet!');
+        } else {
+          showToast('No cloud save found in A1');
+        }
+      } catch (e) {
+        showToast('Cloud pull failed');
+      }
+    }
+
+    function getCloudUrl() {
+      try { return localStorage.getItem(CLOUD_URL_KEY) || ''; } catch (e) { return ''; }
+    }
+
+    function getEffectiveCap(rId) {
+      const base = REGION_DEFS[rId]?.carryingCap || 50;
+      const rd = state.regionData[rId];
+      if (!rd) return base;
+      const bioBonus = Math.floor((rd.resources.biomass || 0) / 25);
+      const fungalBonus = Math.floor((rd.fungalDom || 0) / 10);
+      return base + bioBonus + fungalBonus;
+    }
+
+    function setLabTarget(rId) {
+      labTargetRegion = rId;
+      renderControls();
+    }
+
+    function saveCloudUrl(url) {
+      try { localStorage.setItem(CLOUD_URL_KEY, (url || '').trim()); } catch (e) {}
+    }
+
+    function setSpeed(spd) {
+      state.speed = spd;
+      [0, 1, 2, 5].forEach(s => {
+        const b = document.getElementById(`spd-${s}`);
+        if (!b) return;
+        b.className = s === spd
+          ? 'px-2 py-1 text-xs rounded-md font-semibold transition bg-emerald-500/25 text-emerald-300 border border-emerald-500/50'
+          : 'px-2 py-1 text-xs rounded-md font-semibold transition text-slate-400 hover:text-white';
+      });
+    }
+
+    function switchTab(tab) {
+      currentTab = tab;
+      ['map', 'colonies', 'interactions', 'metabolism', 'controls', 'codex', 'ideas', 'changelog'].forEach(t => {
+        const p = document.getElementById(`panel-${t}`);
+        const b = document.getElementById(`tab-btn-${t}`);
+        if (p) p.classList.toggle('hidden', t !== tab);
+        if (b) {
+          b.className = t === tab
+            ? 'px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap border transition bg-emerald-500/20 text-emerald-300 border-emerald-500/50'
+            : 'px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap border transition bg-slate-900/80 text-slate-400 border-slate-800 hover:text-white';
+        }
+      });
+      renderCurrentTab();
+    }
+
+    function toggleAutoGrowth() {
+      state.autoGrowthEnabled = !state.autoGrowthEnabled;
+      renderControls();
+    }
+
+    function toggleChemotaxis() {
+      state.chemotaxisEnabled = !state.chemotaxisEnabled;
+      if (!state.chemotaxisEnabled) state.activeFlows = [];
+      renderControls();
+    }
+
+    function canAfford(cost, rId) {
+      const r = state.regionData[rId]?.resources;
+      if (!r) return false;
+      for (const [k, v] of Object.entries(cost || {})) {
+        if ((r[k] || 0) < v) return false;
+      }
+      return true;
+    }
+
+    function seedOrganism(id) {
+      const def = ORGANISM_DEFS.find(d => d.id === id);
+      const org = state.organisms[id];
+      if (!def || !org) return;
+      if (!canAfford(def.cost, org.region)) return showToast('Not enough local resources');
+      for (const [k, v] of Object.entries(def.cost || {})) {
+        state.regionData[org.region].resources[k] -= v;
+      }
+      const prev = org.count;
+      org.count += 1;
+      if (prev < 10 && org.count >= 10) {
+        triggerQuorumEffect(def, org);
+      }
+      syncGlobalResources();
+      renderGlobalBar();
+      renderColonies();
+    }
+
+    function triggerQuorumEffect(def, org) {
+      const rId = org.region;
+      const rd = state.regionData[rId];
+      const rName = REGION_DEFS[rId]?.name || rId;
+      if (!rd) return;
+
+      if (def.id === 'pseudomonas') {
+        rd.resources.waste += 4;
+        addEvent(`QUORUM: ${def.name} released Pyocyanin & HCN in ${rName}!`);
+        const rivals = ORGANISM_DEFS.filter(d => d.id !== def.id && (d.id === 'aspergillus' || d.id === 'bacillus') && state.organisms[d.id]?.region === rId);
+        rivals.forEach(r => {
+          state.organisms[r.id].throttle = Math.max(0.2, state.organisms[r.id].throttle * 0.88);
+          addEvent(`↳ REACTION: ${r.name} slowed (-12% efficiency) due to oxidative stress.`);
+        });
+      } else if (def.id === 'bacillus') {
+        rd.resources.biomass += 5;
+        addEvent(`QUORUM: ${def.name} built EPS Biofilm shield in ${rName} (50% phage/acid resistance).`);
+      } else if (def.id === 'clostridium') {
+        rd.ph = Math.max(3.5, Math.round((rd.ph - 0.3) * 100) / 100);
+        rd.resources.waste += 6;
+        addEvent(`QUORUM: ${def.name} surged Butyric Acid in ${rName} (pH → ${rd.ph}).`);
+        const meth = state.organisms.methanogens;
+        if (meth && meth.region === rId) {
+          meth.growth += 0.35;
+          addEvent(`↳ REACTION: Methanogens accelerated consumption of excess swamp acids.`);
+        }
+      } else if (def.id === 'aspergillus') {
+        rd.ph = Math.max(3.8, Math.round((rd.ph - 0.25) * 100) / 100);
+        rd.fungalDom = Math.min(100, rd.fungalDom + 4);
+        addEvent(`QUORUM: ${def.name} flooded ${rName} with Citric & Oxalic Acid (pH → ${rd.ph}).`);
+      } else if (def.id === 'glomus') {
+        rd.fungalDom = Math.min(100, rd.fungalDom + 6);
+        addEvent(`QUORUM: ${def.name} reinforced Mycorrhizal Highways around ${rName}!`);
+      } else if (def.id === 'cyanobacteria') {
+        rd.o2 = Math.min(28, Math.round((rd.o2 + 1.5) * 10) / 10);
+        rd.resources.glucose += 8;
+        addEvent(`QUORUM: ${def.name} bloomed in ${rName} (+O₂ → ${rd.o2}%, +GLU).`);
+      } else {
+        addEvent(`QUORUM: ${def.name} reached synchronized threshold (×10) in ${rName}!`);
+      }
+    }
+
+    function toggleProfile(id) {
+      expandedProfiles[id] = !expandedProfiles[id];
+      renderColonies();
+    }
+
+    function renderGlobalBar() {
+      const el = document.getElementById('global-resources');
+      if (!el || !state) return;
+      el.innerHTML = Object.entries(RESOURCE_META).map(([k, m]) => `
+        <div class="bg-slate-900/80 border border-slate-800 rounded-lg px-2 py-1 flex items-center justify-between">
+          <span class="font-semibold" style="color:${m.color}">${m.label}</span>
+          <span class="font-mono text-white">${fmt(state.resources[k] || 0)}</span>
+        </div>
+      `).join('');
+    }
+
+    function renderMap() {
+      const panel = document.getElementById('panel-map');
+      if (!panel) return;
+      if (mapZoom === 'planet') {
+        panel.innerHTML = `
+          <div class="glass rounded-2xl p-4 space-y-3 text-center">
+            <div class="flex items-center justify-between">
+              <h2 class="text-sm font-bold text-white">Orbital Planet View</h2>
+              <button onclick="mapZoom='congo';renderMap();" class="px-3 py-1 rounded-lg text-xs font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/50">Enter Congo →</button>
+            </div>
+            <svg viewBox="0 0 420 260" class="w-full max-w-lg mx-auto rounded-xl bg-slate-950/90 border border-slate-800">
+              <circle cx="210" cy="130" r="95" fill="#0f172a" stroke="#1e293b" stroke-width="2" />
+              <ellipse cx="210" cy="130" rx="145" ry="38" fill="none" stroke="#334155" stroke-dasharray="4 6" />
+              <g class="cursor-pointer" onclick="mapZoom='congo';renderMap();">
+                <circle cx="220" cy="135" r="14" fill="#10b981" fill-opacity="0.25" stroke="#34d399" stroke-width="2" />
+                <text x="220" y="160" text-anchor="middle" fill="#6ee7b7" font-size="10" font-weight="bold">Congo Basin (Active)</text>
+              </g>
+              <g opacity="0.55">
+                <circle cx="155" cy="145" r="8" fill="#64748b" />
+                <text x="155" y="163" text-anchor="middle" fill="#94a3b8" font-size="8">Amazon (Future)</text>
+                <circle cx="255" cy="95" r="8" fill="#64748b" />
+                <text x="255" y="83" text-anchor="middle" fill="#94a3b8" font-size="8">Urban Zone (Future)</text>
+                <circle cx="280" cy="170" r="7" fill="#475569" />
+                <text x="280" y="186" text-anchor="middle" fill="#94a3b8" font-size="8">Marine Trench (Future)</text>
+              </g>
+            </svg>
+            <div class="text-left bg-slate-950/80 border border-slate-800 rounded-xl p-2.5 text-[11px] text-slate-400 space-y-1 max-h-36 overflow-y-auto">
+              <div class="text-[10px] font-bold text-slate-300 uppercase tracking-wider mb-1">Ecosystem History Log</div>
+              ${(state.events || []).map(e => `<div>• ${e}</div>`).join('')}
+            </div>
+          </div>`;
+        return;
+      }
+
+      const rd = state.regionData[selectedRegion];
+      const rDef = REGION_DEFS[selectedRegion];
+      panel.innerHTML = `
+        <div class="glass rounded-2xl p-3 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <button onclick="mapZoom='planet';renderMap();" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-800 text-slate-200 border border-slate-700">← Orbit / Planet</button>
+            <div class="flex gap-1">
+              <button onclick="mapLens='foods';renderMap();" class="px-2.5 py-1 rounded-lg text-xs font-semibold border ${mapLens==='foods'?'bg-amber-500/20 text-amber-300 border-amber-500/50':'bg-slate-900 text-slate-400 border-slate-800'}">Foods/Byprod</button>
+              <button onclick="mapLens='organisms';renderMap();" class="px-2.5 py-1 rounded-lg text-xs font-semibold border ${mapLens==='organisms'?'bg-emerald-500/20 text-emerald-300 border-emerald-500/50':'bg-slate-900 text-slate-400 border-slate-800'}">Organisms</button>
+            </div>
+          </div>
+          <svg viewBox="0 0 440 330" class="w-full rounded-xl bg-slate-950 border border-slate-800">
+            ${HIGHWAY_LINKS.map(h => {
+              const a = REGION_DEFS[h.a], b = REGION_DEFS[h.b];
+              return `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="${mapLens==='foods'?'#fbbf24':'#34d399'}" stroke-opacity="${0.2 + (state.highways[h.id]||0.3)*0.6}" stroke-width="${1.5 + (state.highways[h.id]||0.3)*3}" />`;
+            }).join('')}
+            ${Object.values(REGION_DEFS).map(r => {
+              const active = r.id === selectedRegion;
+              const loc = state.regionData[r.id];
+              let fillHex = '#0f172a';
+              let strokeHex = active ? '#34d399' : '#475569';
+              let badgeText = '';
+
+              if (mapLens === 'foods') {
+                const entries = Object.entries(loc.resources).sort((a, b) => b[1] - a[1]);
+                const topKey = entries[0][0];
+                const topVal = entries[0][1];
+                fillHex = RESOURCE_META[topKey]?.color || '#34d399';
+                strokeHex = active ? '#ffffff' : fillHex;
+                badgeText = `${RESOURCE_META[topKey]?.label}: ${fmt(topVal)}`;
+              } else {
+                const locals = ORGANISM_DEFS.filter(d => state.organisms[d.id]?.region === r.id);
+                const totalPop = locals.reduce((sum, d) => sum + (state.organisms[d.id]?.count || 0), 0);
+                const groups = { bacteria: 0, fungi: 0, virus: 0, colonizer: 0 };
+                locals.forEach(d => { groups[d.group] = (groups[d.group] || 0) + (state.organisms[d.id]?.count || 0); });
+                const domGroup = Object.entries(groups).sort((a, b) => b[1] - a[1])[0][0];
+                const gColor = { bacteria: '#34d399', fungi: '#f59e0b', virus: '#fb7185', colonizer: '#38bdf8' };
+                fillHex = gColor[domGroup] || '#34d399';
+                strokeHex = active ? '#ffffff' : fillHex;
+                badgeText = `${domGroup.slice(0,4).toUpperCase()} ×${totalPop}`;
+              }
+
+              return `
+                <g class="cursor-pointer" onclick="selectedRegion='${r.id}';renderMap();">
+                  <circle cx="${r.x}" cy="${r.y}" r="${active ? 28 : 23}" fill="${fillHex}" fill-opacity="${active ? 0.35 : 0.18}" stroke="${strokeHex}" stroke-width="${active ? 2.5 : 1.5}" />
+                  <text x="${r.x}" y="${r.y + 1}" text-anchor="middle" fill="#ffffff" font-size="9" font-weight="bold">${r.short}</text>
+                  <text x="${r.x}" y="${r.y + 11}" text-anchor="middle" fill="#e2e8f0" font-size="7.5" font-weight="600">${badgeText}</text>
+                </g>`;
+            }).join('')}
+          </svg>
+          <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-3 text-xs space-y-1">
+            <div class="flex items-center justify-between">
+              <span class="font-bold text-white">${rDef.name}</span>
+              <span class="text-emerald-300 font-mono">Cap: ${getEffectiveCap(selectedRegion)} | pH ${rd.ph} | O₂ ${rd.o2}%</span>
+            </div>
+            <p class="text-[11px] text-slate-400">${rDef.desc}</p>
+          </div>
+          <div class="bg-slate-950/80 border border-slate-800 rounded-xl p-2.5 text-[11px] text-slate-400 space-y-1 max-h-36 overflow-y-auto">
+            <div class="text-[10px] font-bold text-slate-300 uppercase tracking-wider mb-1">Ecosystem History Log</div>
+            ${(state.events || []).map(e => `<div>• ${e}</div>`).join('')}
+          </div>
+        </div>`;
+    }
+
+    function renderColonies() {
+      const panel = document.getElementById('panel-colonies');
+      if (!panel) return;
+      panel.innerHTML = `<div class="grid sm:grid-cols-2 gap-2.5">
+        ${ORGANISM_DEFS.map(d => {
+          const o = state.organisms[d.id];
+          const cap = getEffectiveCap(o.region);
+          const open = !!expandedProfiles[d.id];
+          const hgtTraits = (o.extraTraits || []);
+          return `
+            <div class="glass rounded-xl p-3 space-y-2">
+              <div class="flex items-start justify-between gap-2">
+                <div>
+                  <div class="font-bold text-xs text-white flex items-center gap-1.5">
+                    <span>${d.name}</span>
+                    ${o.count >= 10 ? '<span class="px-1.5 py-0.5 rounded text-[9px] bg-fuchsia-500/20 text-fuchsia-300 border border-fuchsia-500/40">QUORUM</span>' : ''}
+                  </div>
+                  <div class="text-[10px] text-slate-400">${d.role} • ${REGION_DEFS[o.region]?.short || o.region}</div>
+                  ${hgtTraits.length ? `<div class="flex flex-wrap gap-1 mt-1">${hgtTraits.map(t => `<span class="px-1 py-0.5 rounded text-[8.5px] bg-cyan-500/15 text-cyan-300 border border-cyan-500/40">+${t} (HGT)</span>`).join('')}</div>` : ''}
+                </div>
+                <div class="text-right">
+                  <div class="font-mono text-xs text-emerald-300 font-bold" id="cnt-${d.id}">×${o.count} / ${cap}</div>
+                  <button onclick="seedOrganism('${d.id}')" class="mt-1 px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 hover:bg-emerald-500/30">Seed</button>
+                </div>
+              </div>
+              <div class="w-full h-1.5 bg-slate-900 rounded-full overflow-hidden">
+                <div id="bar-${d.id}" class="h-full bg-emerald-400 transition-all" style="width:${Math.min(100, Math.round(o.throttle * 100))}%"></div>
+              </div>
+              <button onclick="toggleProfile('${d.id}')" class="text-[10px] text-sky-300 hover:underline">${open ? 'Hide Info' : 'Show Info'}</button>
+              ${open ? `
+                <div class="pt-1 border-t border-slate-800 text-[10px] text-slate-300 space-y-0.5">
+                  <p>${d.desc}</p>
+                  <div><span class="text-slate-400">Traits:</span> ${d.traits.join(', ')}</div>
+                  ${d.toxinInfo ? `<div class="text-rose-300">Toxin: ${d.toxinInfo.name} (${d.toxinInfo.trigger})</div>` : ''}
+                </div>` : ''}
+            </div>`;
+        }).join('')}
+      </div>`;
+    }
+
+    function updateColonyBarsOnly() {
+      for (const d of ORGANISM_DEFS) {
+        const o = state.organisms[d.id];
+        if (!o) continue;
+        const bar = document.getElementById(`bar-${d.id}`);
+        const cnt = document.getElementById(`cnt-${d.id}`);
+        if (bar) bar.style.width = `${Math.min(100, Math.round(o.throttle * 100))}%`;
+        if (cnt) cnt.textContent = `×${o.count} / ${getEffectiveCap(o.region)}`;
+      }
+    }
+
+    function renderCurrentTab() {
+      if (currentTab === 'map') renderMap();
+      else if (currentTab === 'colonies') renderColonies();
+      else if (currentTab === 'interactions') renderInteractions();
+      else if (currentTab === 'metabolism') renderMetabolism();
+      else if (currentTab === 'controls') renderControls();
+      else if (currentTab === 'codex') renderCodex();
+      else if (currentTab === 'ideas') renderIdeas();
+      else if (currentTab === 'changelog') renderChangelog();
+    }
+
+    function renderAll() {
+      setSpeed(state.speed);
+      renderGlobalBar();
+      switchTab(currentTab);
+    }
+
+    function labPulse(type) {
+      const targets = labTargetRegion === 'all' ? Object.keys(REGION_DEFS) : [labTargetRegion];
+      const label = labTargetRegion === 'all' ? 'All Congo Regions' : REGION_DEFS[labTargetRegion].name;
+      if (type === 'rain') {
+        for (const rId of targets) {
+          const rd = state.regionData[rId];
+          rd.resources.waste = Math.max(0, rd.resources.waste * 0.55);
+          rd.ph = Math.min(7.0, Math.round((rd.ph + 0.25) * 100) / 100);
+        }
+        addEvent(`Rain Pulse washed away excess acids in ${label}.`);
+        showToast(`Rain Pulse → ${label}`);
+      } else if (type === 'leaf') {
+        for (const rId of targets) {
+          state.regionData[rId].resources.glucose += 20;
+          state.regionData[rId].resources.biomass += 18;
+        }
+        addEvent(`Leaf Fall enriched ${label} with organic litter.`);
+        showToast(`Leaf Fall → ${label}`);
+      } else if (type === 'spore') {
+        for (const rId of targets) {
+          state.regionData[rId].resources.biomass += 10;
+          state.regionData[rId].fungalDom = Math.min(100, state.regionData[rId].fungalDom + 2);
+        }
+        state.organisms.glomus.count += 1;
+        state.organisms.trichoderma.count += 1;
+        addEvent(`Spore Burst boosted fungal highways in ${label}.`);
+        showToast(`Spore Burst → ${label}`);
+      } else if (type === 'phage') {
+        state.organisms.t4_phage.count += 1;
+        if (labTargetRegion !== 'all') state.organisms.t4_phage.region = labTargetRegion;
+        addEvent(`Inoculated +1 T4 Phage into ${label}.`);
+        showToast(`Phage → ${label}`);
+      } else if (type === 'insect') {
+        for (const rId of targets) {
+          const r = state.regionData[rId].resources;
+          r.biomass += 35;
+          r.glucose += 22;
+          r.nitrogen += 16;
+          r.waste += 8;
+        }
+        const affected = ORGANISM_DEFS.filter(d => d.group === 'bacteria' && targets.includes(state.organisms[d.id].region));
+        for (const d of affected) {
+          const o = state.organisms[d.id];
+          if (o.count > 2) o.count = Math.max(2, o.count - 1);
+        }
+        state.organisms.springtails.count += 1;
+        addEvent(`Insect Incursion entered ${label}: disrupted bacteria & dropped chitin/protein nutrients (+BIO, +GLU, +NIT).`);
+        showToast(`Insect Incursion → ${label}`);
+      }
+      syncGlobalResources();
+      renderGlobalBar();
+      renderCurrentTab();
+    }
+
+    /* =====================================================================
+     * 5. SIMULATION TICK (Independent regional economy + stability loops)
+     * ===================================================================== */
+    function getNeighbors(rId) {
+      const list = [];
+      for (const h of HIGHWAY_LINKS) {
+        if (h.a === rId && (state.highways[h.id] || 0) > 0) list.push(h.b);
+        else if (h.b === rId && (state.highways[h.id] || 0) > 0) list.push(h.a);
+      }
+      return list;
+    }
+
+    function runChemotaxis() {
+      if (!state.chemotaxisEnabled) return;
+      for (const def of ORGANISM_DEFS) {
+        const org = state.organisms[def.id];
+        if (!org || org.count <= 0) continue;
+        const cur = org.region;
+        const neighbors = getNeighbors(cur);
+        if (!neighbors.length) continue;
+
+        const scoreRegion = (rId) => {
+          const rd = state.regionData[rId];
+          if (!rd) return -999;
+          let s = 0;
+          for (const k of Object.keys(def.inputs || {})) {
+            s += (rd.resources[k] || 0) * 0.4;
+          }
+          if (def.id !== 'methanogens' && def.id !== 'clostridium' && def.id !== 'aspergillus') {
+            s -= (rd.resources.waste || 0) * 0.6;
+          }
+          if (def.group === 'virus' || def.group === 'colonizer') {
+            const preyPop = ORGANISM_DEFS
+              .filter(p => p.group === 'bacteria' && state.organisms[p.id]?.region === rId)
+              .reduce((sum, p) => sum + (state.organisms[p.id]?.count || 0), 0);
+            s += preyPop * 1.1;
+          }
+          if (def.group === 'bacteria' && state.organisms.t4_phage?.region === rId) {
+            s -= (state.organisms.t4_phage.count || 0) * 2.5;
+          }
+          const symNames = def.symbiotic || [];
+          const symCount = ORGANISM_DEFS.filter(p => p.id !== def.id && state.organisms[p.id]?.region === rId && symNames.some(sn => p.name.includes(sn.split(' ')[0]))).length;
+          s += symCount * 6;
+          return s;
+        };
+
+        const curScore = scoreRegion(cur);
+        let best = cur;
+        let bestScore = curScore + 6;
+        for (const n of neighbors) {
+          const ns = scoreRegion(n);
+          if (ns > bestScore) {
+            bestScore = ns;
+            best = n;
+          }
+        }
+        if (best !== cur) {
+          org.region = best;
+          const rName = REGION_DEFS[best]?.short || best;
+          addEvent(`CHEMOTAXIS: ${def.name} migrated to ${rName} (food/symbiosis/escape).`);
+          state.activeFlows = state.activeFlows || [];
+          state.activeFlows.push({ from: cur, to: best, ttl: 4.0 });
+          break;
+        }
+      }
+    }
+
+    function runHorizontalGeneTransfer() {
+      const bacteria = ORGANISM_DEFS.filter(d => d.group === 'bacteria');
+      for (let i = 0; i < bacteria.length; i++) {
+        for (let j = i + 1; j < bacteria.length; j++) {
+          const a = bacteria[i], b = bacteria[j];
+          const oa = state.organisms[a.id], ob = state.organisms[b.id];
+          if (!oa || !ob || oa.region !== ob.region) continue;
+          if (Math.random() > 0.22) continue;
+          const donor = Math.random() < 0.5 ? a : b;
+          const recip = donor.id === a.id ? b : a;
+          const oRecip = state.organisms[recip.id];
+          oRecip.extraTraits = oRecip.extraTraits || [];
+          const candidates = (donor.traits || []).filter(t => !recip.traits.includes(t) && !oRecip.extraTraits.includes(t));
+          if (!candidates.length) continue;
+          const trait = candidates[Math.floor(Math.random() * candidates.length)];
+          oRecip.extraTraits.push(trait);
+          const msg = `${recip.name} acquired "${trait}" from ${donor.name} in ${REGION_DEFS[oa.region]?.short || oa.region}.`;
+          state.hgtLog.unshift(`[${formatClock()}] ${msg}`);
+          if (state.hgtLog.length > 20) state.hgtLog.pop();
+          addEvent(`HGT: ${msg}`);
+          return;
+        }
+      }
+    }
+
+    function simulationTick(dt) {
+      for (const def of ORGANISM_DEFS) {
+        const org = state.organisms[def.id];
+        if (!org || org.count <= 0) continue;
+        const rd = state.regionData[org.region];
+        if (!rd) continue;
+
+        let throttle = 1.0;
+        for (const [k, v] of Object.entries(def.inputs || {})) {
+          const need = (v / def.cycleSec) * org.count * org.focus * dt;
+          if (need > 0 && (rd.resources[k] || 0) < need) {
+            throttle = Math.min(throttle, (rd.resources[k] || 0) / need);
+          }
+        }
+        org.throttle = throttle;
+
+        if (throttle > 0) {
+          for (const [k, v] of Object.entries(def.inputs || {})) {
+            const take = (v / def.cycleSec) * org.count * org.focus * dt * throttle;
+            rd.resources[k] = Math.max(0, (rd.resources[k] || 0) - take);
+          }
+          for (const [k, v] of Object.entries(def.outputs || {})) {
+            const add = (v / def.cycleSec) * org.count * org.focus * dt * throttle;
+            rd.resources[k] = (rd.resources[k] || 0) + add;
+          }
+          org.progress = (org.progress + (dt * throttle) / def.cycleSec) % 1;
+        }
+
+        if (state.autoGrowthEnabled && throttle >= 0.85) {
+          const cap = getEffectiveCap(org.region);
+          if (org.count < cap) {
+            const factor = Math.max(0.05, 1 - org.count / cap);
+            org.growth += dt * 0.04 * factor;
+            if (org.growth >= 1) {
+              org.growth -= 1;
+              const prev = org.count;
+              org.count += 1;
+              if (prev < 10 && org.count >= 10) {
+                triggerQuorumEffect(def, org);
+              }
+            }
+          }
+        }
+      }
+
+      // Periodic active Quorum reactions every 12 seconds of simulation time
+      quorumEffectTimer += dt;
+      if (quorumEffectTimer >= 12) {
+        quorumEffectTimer = 0;
+        const activeQuorums = ORGANISM_DEFS.filter(d => (state.organisms[d.id]?.count || 0) >= 10);
+        if (activeQuorums.length > 0) {
+          const pick = activeQuorums[Math.floor(Math.random() * activeQuorums.length)];
+          triggerQuorumEffect(pick, state.organisms[pick.id]);
+        }
+      }
+
+      // Decay active migration arrows
+      if (state.activeFlows && state.activeFlows.length) {
+        state.activeFlows.forEach(f => f.ttl -= dt);
+        state.activeFlows = state.activeFlows.filter(f => f.ttl > 0);
+      }
+
+      // Chemotaxis (seeking food, prey, symbiosis, escaping toxins/phage) every 4s
+      chemotaxisTimer += dt;
+      if (chemotaxisTimer >= 4) {
+        chemotaxisTimer = 0;
+        runChemotaxis();
+      }
+
+      // Horizontal Gene Transfer (plasmid trait sharing) every 10s
+      hgtTimer += dt;
+      if (hgtTimer >= 10) {
+        hgtTimer = 0;
+        runHorizontalGeneTransfer();
+      }
+
+      for (const h of HIGHWAY_LINKS) {
+        const bw = state.highways[h.id] || 0;
+        if (bw <= 0) continue;
+        const ra = state.regionData[h.a]?.resources;
+        const rb = state.regionData[h.b]?.resources;
+        if (!ra || !rb) continue;
+        for (const k of Object.keys(RESOURCE_META)) {
+          const flow = ((ra[k] || 0) - (rb[k] || 0)) * bw * 0.08 * dt;
+          ra[k] = Math.max(0, (ra[k] || 0) - flow);
+          rb[k] = Math.max(0, (rb[k] || 0) + flow);
+        }
+      }
+
+      syncGlobalResources();
+    }
+
+    function renderInteractions() {
+      const panel = document.getElementById('panel-interactions');
+      if (!panel) return;
+      panel.innerHTML = `
+        <div class="glass rounded-2xl p-3 space-y-3">
+          <h2 class="text-sm font-bold text-white">Ecological Food Web & Cross-Kingdom Matrix</h2>
+          <div class="overflow-x-auto">
+            <table class="w-full text-[11px] text-left border-collapse">
+              <thead>
+                <tr class="text-slate-400 border-b border-slate-800">
+                  <th class="py-1.5 pr-2">Organism</th>
+                  <th class="py-1.5 pr-2">Symbiotic</th>
+                  <th class="py-1.5 pr-2">Predators</th>
+                  <th class="py-1.5">Competitors</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-800/60">
+                ${ORGANISM_DEFS.map(d => `
+                  <tr>
+                    <td class="py-1.5 pr-2 font-semibold text-white whitespace-nowrap">${d.name}</td>
+                    <td class="py-1.5 pr-2 text-emerald-300">${d.symbiotic.join(', ')}</td>
+                    <td class="py-1.5 pr-2 text-rose-300">${d.predators.join(', ')}</td>
+                    <td class="py-1.5 text-amber-300">${d.competitors.join(', ')}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderMetabolism() {
+      const panel = document.getElementById('panel-metabolism');
+      if (!panel) return;
+      panel.innerHTML = `
+        <div class="glass rounded-2xl p-3 space-y-3">
+          <h2 class="text-sm font-bold text-white">Foods, Energy Sources & Byproducts Catalog</h2>
+          <div class="grid sm:grid-cols-2 gap-2.5">
+            ${Object.entries(RESOURCE_META).map(([k, m]) => `
+              <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-2.5 space-y-1">
+                <div class="flex items-center justify-between">
+                  <span class="font-bold text-xs" style="color:${m.color}">${m.name} (${m.label})</span>
+                  <span class="font-mono text-xs text-white">${fmt(state.resources[k])}</span>
+                </div>
+                <p class="text-[11px] text-slate-400">${m.desc}</p>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderControls() {
+      const panel = document.getElementById('panel-controls');
+      if (!panel) return;
+      const targetOpts = `<option value="all" ${labTargetRegion==='all'?'selected':''}>All Regions (Congo Basin)</option>` +
+        Object.values(REGION_DEFS).map(r => `<option value="${r.id}" ${labTargetRegion===r.id?'selected':''}>${r.name} (Cap ${getEffectiveCap(r.id)})</option>`).join('');
+
+      panel.innerHTML = `
+        <div class="glass rounded-2xl p-3 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="text-sm font-bold text-white">Rainforest Lab Pulses</h2>
+            <select onchange="setLabTarget(this.value)" class="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1 text-xs text-slate-200 focus:outline-none focus:border-emerald-500">
+              ${targetOpts}
+            </select>
+          </div>
+          <div class="grid grid-cols-2 sm:grid-cols-5 gap-2">
+            <button onclick="labPulse('rain')" class="p-2.5 rounded-xl bg-sky-500/15 border border-sky-500/40 text-sky-300 text-xs font-semibold hover:bg-sky-500/25">Rain Pulse</button>
+            <button onclick="labPulse('leaf')" class="p-2.5 rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-300 text-xs font-semibold hover:bg-amber-500/25">Leaf Fall</button>
+            <button onclick="labPulse('spore')" class="p-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 text-xs font-semibold hover:bg-emerald-500/25">Spore Burst</button>
+            <button onclick="labPulse('phage')" class="p-2.5 rounded-xl bg-rose-500/15 border border-rose-500/40 text-rose-300 text-xs font-semibold hover:bg-rose-500/25">Inoculate Phage</button>
+            <button onclick="labPulse('insect')" class="p-2.5 rounded-xl bg-orange-500/15 border border-orange-500/40 text-orange-300 text-xs font-semibold hover:bg-orange-500/25">Insect Incursion</button>
+          </div>
+          <div class="flex flex-wrap gap-2 pt-1">
+            <button onclick="toggleAutoGrowth()" class="px-3 py-1.5 rounded-lg text-xs font-semibold border ${state.autoGrowthEnabled ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/50' : 'bg-slate-900 text-slate-400 border-slate-700'}">Auto-Growth: ${state.autoGrowthEnabled ? 'ON' : 'OFF'}</button>
+            <button onclick="toggleChemotaxis()" class="px-3 py-1.5 rounded-lg text-xs font-semibold border ${state.chemotaxisEnabled ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/50' : 'bg-slate-900 text-slate-400 border-slate-700'}">Chemotaxis: ${state.chemotaxisEnabled ? 'ON' : 'OFF'}</button>
+          </div>
+        </div>
+
+        <div class="glass rounded-2xl p-3 space-y-2">
+          <h3 class="text-sm font-bold text-rose-300">Specific Toxins & Chemical Weapons</h3>
+          <div class="grid sm:grid-cols-2 gap-2">
+            ${SPECIFIC_TOXINS.map(t => `
+              <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-2.5 text-[11px] space-y-0.5">
+                <div class="font-bold text-rose-200">${t.name} <span class="text-slate-500 font-normal">(${t.producer})</span></div>
+                <div class="text-slate-400"><span class="text-slate-300">Target:</span> ${t.target}</div>
+                <div class="text-slate-400"><span class="text-slate-300">Trigger:</span> ${t.trigger}</div>
+                <div class="text-slate-300">${t.effect}</div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+
+        <div class="glass rounded-2xl p-3 space-y-2">
+          <h3 class="text-sm font-bold text-amber-300">Usable Compounds & Environmental Effects</h3>
+          <div class="grid sm:grid-cols-2 gap-2">
+            ${USABLE_COMPOUNDS.map(c => `
+              <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-2.5 text-[11px] space-y-0.5">
+                <div class="font-bold text-amber-200">${c.name} <span class="text-slate-500 font-normal">(${c.source})</span></div>
+                <div class="text-slate-300">${c.effect}</div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+
+        <div class="glass rounded-2xl p-3 space-y-2">
+          <h3 class="text-sm font-bold text-fuchsia-300">Recent HGT Plasmid Transfers</h3>
+          <div class="text-[11px] text-slate-300 space-y-1">
+            ${state.hgtLog.length ? state.hgtLog.map(l => `<div>• ${l}</div>`).join('') : '<div class="text-slate-500">No plasmid swaps logged yet.</div>'}
+          </div>
+        </div>
+
+        <div class="glass rounded-2xl p-3 space-y-2">
+          <h3 class="text-sm font-bold text-white">Save / Transfer / Reset</h3>
+          <div class="flex flex-wrap gap-2">
+            <button onclick="saveGame(false)" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/50">Save Now</button>
+            <button onclick="exportSaveCode()" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-sky-500/20 text-sky-300 border border-sky-500/50">Copy Save Code</button>
+            <button onclick="resetGame()" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-500/20 text-rose-300 border border-rose-500/50">Reset</button>
+          </div>
+          <div class="flex gap-2 pt-1">
+            <input id="import-save-input" type="text" placeholder="Paste save code here..." class="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-emerald-500">
+            <button onclick="importSaveCode()" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 border border-slate-600 text-white hover:bg-slate-700">Import</button>
+          </div>
+          <div class="pt-2 mt-2 border-t border-slate-800 space-y-2">
+            <div class="text-[11px] font-semibold text-cyan-300">Multi-Device Cloud Save (Google Sheets Webhook)</div>
+            <input id="cloud-url-input" type="url" value="${getCloudUrl()}" onchange="saveCloudUrl(this.value)" placeholder="https://script.google.com/macros/s/.../exec" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-cyan-500">
+            <div class="flex flex-wrap gap-2">
+              <button onclick="cloudSavePush()" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-cyan-500/20 text-cyan-300 border border-cyan-500/50 hover:bg-cyan-500/30">Push to Cloud</button>
+              <button onclick="cloudSavePull()" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-500/20 text-indigo-300 border border-indigo-500/50 hover:bg-indigo-500/30">Pull from Cloud</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderCodex() {
+      const panel = document.getElementById('panel-codex');
+      if (!panel) return;
+      const biomes = ['All', 'Congo Basin', 'Amazon', 'Urban Zone', 'Marine Trench'];
+      const groups = ['All', 'Bacteria', 'Fungi', 'Viruses', 'Colonizers', 'Insects'];
+      const q = codexSearch.trim().toLowerCase();
+      const list = ENCYCLOPEDIA_DATA.filter(e => {
+        const mBiome = codexBiome === 'All' || e.biome === codexBiome;
+        const mGroup = codexGroup === 'All' || e.group === codexGroup;
+        const mQ = !q || e.name.toLowerCase().includes(q) || e.compounds.toLowerCase().includes(q) || e.notes.toLowerCase().includes(q);
+        return mBiome && mGroup && mQ;
+      });
+
+      panel.innerHTML = `
+        <div class="glass rounded-2xl p-3 space-y-3">
+          <div class="flex items-center justify-between">
+            <h2 class="text-sm font-bold text-white">Microbial Codex (Read-Only Encyclopedia)</h2>
+            <span class="text-[11px] font-mono text-emerald-300">${list.length} entries</span>
+          </div>
+          <div class="flex flex-wrap gap-1.5">
+            ${biomes.map(b => `<button onclick="codexBiome='${b}';renderCodex();" class="px-2.5 py-1 rounded-full text-[11px] font-semibold border ${codexBiome===b ? 'bg-sky-500/20 text-sky-300 border-sky-500/50' : 'bg-slate-900 text-slate-400 border-slate-800'}">${b}</button>`).join('')}
+          </div>
+          <div class="flex flex-wrap gap-1.5">
+            ${groups.map(g => `<button onclick="codexGroup='${g}';renderCodex();" class="px-2 py-0.5 rounded-full text-[10px] font-semibold border ${codexGroup===g ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/50' : 'bg-slate-900 text-slate-400 border-slate-800'}">${g}</button>`).join('')}
+          </div>
+          <input type="text" value="${codexSearch}" oninput="codexSearch=this.value;renderCodex();" placeholder="Search organism, compound, or note..." class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-emerald-500">
+          <div class="grid sm:grid-cols-2 gap-2">
+            ${list.map(e => `
+              <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-2.5 text-[11px] space-y-1">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="font-bold text-white">${e.name}</span>
+                  <span class="px-1.5 py-0.5 rounded text-[9px] bg-slate-800 text-slate-300">${e.group}</span>
+                </div>
+                <div class="text-[10px] text-sky-300">${e.biome} • ${e.niche}</div>
+                <div class="text-amber-200/90"><span class="text-slate-400">Compounds:</span> ${e.compounds}</div>
+                <div class="text-slate-300">${e.notes}</div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderIdeas() {
+      const panel = document.getElementById('panel-ideas');
+      if (!panel) return;
+      const cats = ['All', 'Biology', 'Eldritch', 'Narrative', 'Mechanics'];
+      const allIdeas = [...DEFAULT_IDEAS, ...customIdeas];
+      const filtered = allIdeas.filter(i => {
+        const matchCat = ideaFilter === 'All' || i.category === ideaFilter;
+        const q = ideaSearch.trim().toLowerCase();
+        const matchQ = !q || i.title.toLowerCase().includes(q) || i.body.toLowerCase().includes(q);
+        return matchCat && matchQ;
+      });
+
+      panel.innerHTML = `
+        <div class="glass rounded-2xl p-3 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="text-sm font-bold text-white">World Building Ideas</h2>
+            <button onclick="copyIdeasMarkdown()" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-sky-500/20 text-sky-300 border border-sky-500/40">Copy Markdown</button>
+          </div>
+          <div class="flex flex-wrap gap-1.5">
+            ${cats.map(c => `<button onclick="ideaFilter='${c}';renderIdeas();" class="px-2.5 py-1 rounded-full text-[11px] font-semibold border ${ideaFilter===c ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/50' : 'bg-slate-900 text-slate-400 border-slate-800'}">${c}</button>`).join('')}
+          </div>
+          <input type="text" value="${ideaSearch}" oninput="ideaSearch=this.value;renderIdeas();" placeholder="Search ideas..." class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-emerald-500">
+          <div class="space-y-2">
+            ${filtered.map(i => `
+              <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-3 space-y-1">
+                <div class="flex items-center justify-between gap-2">
+                  <div class="font-bold text-xs text-emerald-200">${i.title}</div>
+                  <span class="px-1.5 py-0.5 rounded text-[10px] bg-slate-800 text-slate-400">${i.category}</span>
+                </div>
+                <p class="text-[11px] text-slate-300 leading-relaxed">${i.body}</p>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    function copyIdeasMarkdown() {
+      const md = [...DEFAULT_IDEAS, ...customIdeas].map(i => `### ${i.title} (${i.category})\n${i.body}`).join('\n\n');
+      const ta = document.createElement('textarea');
+      ta.value = md;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+      showToast('Ideas copied as Markdown!');
+    }
+
+    function renderChangelog() {
+      const panel = document.getElementById('panel-changelog');
+      if (!panel) return;
+      panel.innerHTML = `
+        <div class="glass rounded-2xl p-3 space-y-3">
+          <div class="flex items-center justify-between">
+            <h2 class="text-sm font-bold text-white">Project Changelog & Requested Features</h2>
+            <span class="text-[11px] font-mono text-emerald-300">${CHANGELOG_ENTRIES.length} items</span>
+          </div>
+          <p class="text-[11px] text-slate-400">Tracks every update, addition, and fix requested across our chat so both of us can verify everything that should be in the game.</p>
+          <div class="space-y-2">
+            ${CHANGELOG_ENTRIES.map(c => `
+              <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-2.5 text-[11px] space-y-1">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="font-bold text-white">${c.area} <span class="text-slate-500 font-normal">(${c.date})</span></span>
+                  <span class="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">${c.status}</span>
+                </div>
+                <div class="text-slate-300 leading-relaxed">${c.text}</div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    /* =====================================================================
+     * 7. MAIN LOOP & LIFECYCLE
+     * ===================================================================== */
+    let lastTime = 0;
+    function loop(ts) {
+      if (!lastTime) lastTime = ts;
+      const realDt = Math.min(0.25, (ts - lastTime) / 1000);
+      lastTime = ts;
+
+      if (state.speed > 0) {
+        tickAccumulator += realDt * state.speed;
+        const step = 1 / TICK_HZ;
+        while (tickAccumulator >= step) {
+          simulationTick(step);
+          tickAccumulator -= step;
+        }
+        renderGlobalBar();
+        if (currentTab === 'colonies') updateColonyBarsOnly();
+      }
+
+      saveTimer += realDt;
+      if (saveTimer >= 10) {
+        saveTimer = 0;
+        saveGame(true);
+      }
+
+      requestAnimationFrame(loop);
+    }
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') saveGame(true);
+    });
+    window.addEventListener('pagehide', () => saveGame(true));
+
+    window.onload = function () {
+      loadGame();
+      renderAll();
+      requestAnimationFrame(loop);
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+      }
+    };
+  </script>
+</body>
+</html>

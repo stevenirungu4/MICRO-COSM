@@ -1250,7 +1250,17 @@
       loadGame();
       renderAll();
       requestAnimationFrame(loop);
+      window.onload = function () {
+      loadGame();
+      renderAll();
+      requestAnimationFrame(loop);
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+      }
     };
+  </script>
+</body>
+</html>
   </script>
 </body>
 </html>

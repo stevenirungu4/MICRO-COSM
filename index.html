@@ -8,6 +8,10 @@
   <meta name="theme-color" content="#070b14" />
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="biomes_baseline.js"></script>
+  <script src="maps_data.js"></script>
+  <script src="physics.js"></script>
+  <script src="biochemistry.js"></script>
+  <script src="genes.js"></script>
   <style>
     body {
       background-color: #070b14;
@@ -28,7 +32,7 @@
     <div class="flex items-center justify-between gap-2">
       <div>
         <h1 class="text-sm sm:text-base font-extrabold tracking-tight text-white">MICRO-COSM: <span class="text-emerald-400">Congo Basin</span></h1>
-        <p class="text-[10px] text-slate-400">Live microbial ecosystem simulator • v3.7</p>
+        <p class="text-[10px] text-slate-400">Live microbial ecosystem simulator • v4.0</p>
       </div>
       <div class="flex items-center gap-1" id="speed-controls">
         <button onclick="setSpeed(0)" id="spd-0" class="px-2 py-1 rounded-md text-[11px] font-bold border">II</button>
@@ -71,7 +75,7 @@
     /* =====================================================================
      * 1. STATIC BLUEPRINTS & DATA
      * ===================================================================== */
-    const SAVE_KEY = 'microcosm_rainforest_v3';
+    const SAVE_KEY = 'microcosm_rainforest_v4';
     const CUSTOM_IDEAS_KEY = 'microcosm_custom_ideas_v1';
     const TICK_HZ = 10;
 
@@ -85,6 +89,57 @@
     let codexGroup = 'All';
     let codexSearch = '';
     let ideasCategory = 'All';
+    let archetypeFilter = 'All';
+    let selectedEditorOrg = 'pseudomonas';
+    let selectedSpliceGene = 'Surface Mimicry';
+    let popHistory = {}; // { orgId: [last 20 counts] }
+    let popSampleTimer = 0;
+
+    const SCENARIO_PRESETS = {
+      pristine: {
+        name: 'Pristine Congo Baseline',
+        desc: 'Balanced untouched Congo Basin starting parameters.',
+        apply: () => createInitialState()
+      },
+      swamp_bloom: {
+        name: 'Acidic Swamp Bloom',
+        desc: 'Low-pH anoxic peat surge with abundant Clostridium & Methanogens.',
+        apply: () => {
+          const s = createInitialState();
+          s.regionData.swamp.ph = 4.2;
+          s.regionData.swamp.o2 = 1.2;
+          s.regionData.swamp.resources.waste = 22;
+          s.organisms.clostridium.count = 11;
+          s.organisms.methanogens.count = 8;
+          s.eventLog.unshift(`[${formatClock()}] SCENARIO: Acidic Swamp Bloom loaded.`);
+          return s;
+        }
+      },
+      vent_overdrive: {
+        name: 'Rift Vent Overdrive',
+        desc: 'Geothermal surge (80°C) testing heat-shield & plasmid sharing.',
+        apply: () => {
+          const s = createInitialState();
+          s.regionData.hydro_vent.tempC = 80;
+          s.organisms.thermus.count = 10;
+          s.organisms.pseudomonas.region = 'hydro_vent';
+          s.eventLog.unshift(`[${formatClock()}] SCENARIO: Rift Vent Overdrive (80°C) loaded.`);
+          return s;
+        }
+      },
+      phage_outbreak: {
+        name: 'T4 Phage Outbreak',
+        desc: 'High lytic pressure highlighting Biofilm & Surface Mimicry evasion.',
+        apply: () => {
+          const s = createInitialState();
+          s.organisms.t4_phage.count = 12;
+          s.organisms.t4_phage.region = 'humus';
+          s.organisms.bacillus.extraTraits = ['Surface Mimicry'];
+          s.eventLog.unshift(`[${formatClock()}] SCENARIO: T4 Phage Outbreak loaded.`);
+          return s;
+        }
+      }
+    };
 
     const RESOURCE_META = {
       biomass:  { label: 'BIO', color: '#34d399' },
@@ -108,27 +163,25 @@
       { id: 'canopy_rhizo', a: 'canopy',      b: 'rhizosphere', defaultBw: 0.6 },
       { id: 'canopy_spire', a: 'canopy',      b: 'spire',       defaultBw: 0.4 },
       { id: 'spire_rhizo',  a: 'spire',       b: 'rhizosphere', defaultBw: 0.8 },
-      { id: 'rhizo_humus',  a: 'rhizo',       b: 'humus',       defaultBw: 0.7 },
+      { id: 'rhizo_humus',  a: 'rhizosphere', b: 'humus',       defaultBw: 0.7 },
       { id: 'rhizo_swamp',  a: 'rhizosphere', b: 'swamp',       defaultBw: 0.5 },
       { id: 'humus_swamp',  a: 'humus',       b: 'swamp',       defaultBw: 0.4 },
       { id: 'spire_vent',   a: 'spire',       b: 'hydro_vent',  defaultBw: 0.3 },
       { id: 'swamp_vent',   a: 'swamp',       b: 'hydro_vent',  defaultBw: 0.35 }
     ];
-    // Ensure consistent region IDs
-    HIGHWAY_LINKS.forEach(h => { if (h.a === 'rhizo') h.a = 'rhizosphere'; });
 
     const ORGANISM_DEFS = [
-      { id: 'cyanobacteria', name: 'Cyanobacteria', group: 'bacteria', role: 'Phototroph (Canopy)', defaultRegion: 'canopy', cost: 4, inputs: {}, outputs: { glucose: 0.55, oxygen: 0.5, biomass: 0.2 }, traits: ['Oxygenic Photosyn', 'EPS Slime'], symbiotic: ['Glomus', 'Pseudomonas'] },
-      { id: 'bradyrhizobium', name: 'Bradyrhizobium', group: 'bacteria', role: 'N-Fixer (Rhizo)', defaultRegion: 'rhizosphere', cost: 5, inputs: { glucose: 0.25 }, outputs: { nitrogen: 0.55, atp: 0.15 }, traits: ['N2 Fixation', 'Nitrogenase'], symbiotic: ['Glomus'] },
-      { id: 'pseudomonas', name: 'Pseudomonas', group: 'bacteria', role: 'Aerobe Alchemist', defaultRegion: 'humus', cost: 5, inputs: { glucose: 0.2, oxygen: 0.2 }, outputs: { atp: 0.35, biomass: 0.25, waste: 0.15 }, traits: ['Siderophores', 'Efflux Pump'], symbiotic: ['Cyanobacteria'] },
-      { id: 'bacillus', name: 'Bacillus subtilis', group: 'bacteria', role: 'Biofilm Mason', defaultRegion: 'humus', cost: 5, inputs: { glucose: 0.2 }, outputs: { biomass: 0.35, atp: 0.2 }, traits: ['EPS Biofilm', 'Endospores'], symbiotic: ['Glomus'] },
-      { id: 'clostridium', name: 'Clostridium', group: 'bacteria', role: 'Anaerobe Sleeper', defaultRegion: 'swamp', cost: 4, inputs: { glucose: 0.3 }, outputs: { atp: 0.3, waste: 0.35 }, traits: ['Fermentation', 'Acid Tolerance'], symbiotic: ['Methanogens'] },
-      { id: 'methanogens', name: 'Methanogens', group: 'bacteria', role: 'Archaea Stabilizer', defaultRegion: 'swamp', cost: 6, inputs: { waste: 0.35 }, outputs: { atp: 0.35, biomass: 0.15 }, traits: ['Methanogenesis', 'Acid Buffering'], symbiotic: ['Clostridium'] },
-      { id: 'thermus', name: 'Thermus aquaticus', group: 'bacteria', role: 'Thermophile (Vent)', defaultRegion: 'hydro_vent', cost: 6, inputs: { nitrogen: 0.1 }, outputs: { atp: 0.45, biomass: 0.2 }, traits: ['Heat Shield', 'Taq Stability', 'Silica Crust'], symbiotic: [] },
-      { id: 'glomus', name: 'Glomus (Mycorrhiza)', group: 'fungi', role: 'Highway Builder', defaultRegion: 'rhizosphere', cost: 6, inputs: { glucose: 0.15 }, outputs: { nitrogen: 0.25, biomass: 0.3 }, traits: ['Glomalin', 'Mycelial Cords'], symbiotic: ['Bradyrhizobium', 'Cyanobacteria'] },
-      { id: 'aspergillus', name: 'Aspergillus niger', group: 'fungi', role: 'Acid Saprotroph', defaultRegion: 'spire', cost: 5, inputs: { biomass: 0.15 }, outputs: { glucose: 0.3, waste: 0.25 }, traits: ['Citric Acid', 'Acid Tolerance'], symbiotic: [] },
-      { id: 't4_phage', name: 'T4 Bacteriophage', group: 'virus', role: 'Lytic Predator', defaultRegion: 'humus', cost: 4, inputs: {}, outputs: { atp: 0.2, nitrogen: 0.2 }, traits: ['Lytic Burst'], symbiotic: [] },
-      { id: 'amoebae', name: 'Amoebae', group: 'colonizer', role: 'Grazer / Cyst', defaultRegion: 'swamp', cost: 5, inputs: { biomass: 0.15 }, outputs: { nitrogen: 0.35, waste: 0.1 }, traits: ['Phagocytosis'], symbiotic: [] }
+      { id: 'cyanobacteria', name: 'Cyanobacteria', group: 'bacteria', archetype: 'Producer', role: 'Phototroph (Canopy)', defaultRegion: 'canopy', cost: 4, inputs: {}, outputs: { glucose: 0.55, oxygen: 0.5, biomass: 0.2 }, traits: ['Oxygenic Photosyn', 'EPS Slime'], symbiotic: ['Glomus', 'Pseudomonas'] },
+      { id: 'bradyrhizobium', name: 'Bradyrhizobium', group: 'bacteria', archetype: 'Alchemist', role: 'N-Fixer (Rhizo)', defaultRegion: 'rhizosphere', cost: 5, inputs: { glucose: 0.25 }, outputs: { nitrogen: 0.55, atp: 0.15 }, traits: ['N2 Fixation', 'Nitrogenase'], symbiotic: ['Glomus'] },
+      { id: 'pseudomonas', name: 'Pseudomonas', group: 'bacteria', archetype: 'Alchemist', role: 'Aerobe Alchemist', defaultRegion: 'humus', cost: 5, inputs: { glucose: 0.2, oxygen: 0.2 }, outputs: { atp: 0.35, biomass: 0.25, waste: 0.15 }, traits: ['Siderophores', 'Efflux Pump'], symbiotic: ['Cyanobacteria'] },
+      { id: 'bacillus', name: 'Bacillus subtilis', group: 'bacteria', archetype: 'Biofilm Defender', role: 'Biofilm Mason', defaultRegion: 'humus', cost: 5, inputs: { glucose: 0.2 }, outputs: { biomass: 0.35, atp: 0.2 }, traits: ['EPS Biofilm', 'Endospores'], symbiotic: ['Glomus'] },
+      { id: 'clostridium', name: 'Clostridium', group: 'bacteria', archetype: 'Acidifier', role: 'Anaerobe Sleeper', defaultRegion: 'swamp', cost: 4, inputs: { glucose: 0.3 }, outputs: { atp: 0.3, waste: 0.35 }, traits: ['Fermentation', 'Acid Tolerance'], symbiotic: ['Methanogens'] },
+      { id: 'methanogens', name: 'Methanogens', group: 'bacteria', archetype: 'Alchemist', role: 'Archaea Stabilizer', defaultRegion: 'swamp', cost: 6, inputs: { waste: 0.35 }, outputs: { atp: 0.35, biomass: 0.15 }, traits: ['Methanogenesis', 'Acid Buffering'], symbiotic: ['Clostridium'] },
+      { id: 'thermus', name: 'Thermus aquaticus', group: 'bacteria', archetype: 'Biofilm Defender', role: 'Thermophile (Vent)', defaultRegion: 'hydro_vent', cost: 6, inputs: { nitrogen: 0.1 }, outputs: { atp: 0.45, biomass: 0.2 }, traits: ['Heat Shield', 'Taq Stability', 'Silica Crust'], symbiotic: [] },
+      { id: 'glomus', name: 'Glomus (Mycorrhiza)', group: 'fungi', archetype: 'Biofilm Defender', role: 'Highway Builder', defaultRegion: 'rhizosphere', cost: 6, inputs: { glucose: 0.15 }, outputs: { nitrogen: 0.25, biomass: 0.3 }, traits: ['Glomalin', 'Mycelial Cords'], symbiotic: ['Bradyrhizobium', 'Cyanobacteria'] },
+      { id: 'aspergillus', name: 'Aspergillus niger', group: 'fungi', archetype: 'Acidifier', role: 'Acid Saprotroph', defaultRegion: 'spire', cost: 5, inputs: { biomass: 0.15 }, outputs: { glucose: 0.3, waste: 0.25 }, traits: ['Citric Acid', 'Acid Tolerance'], symbiotic: [] },
+      { id: 't4_phage', name: 'T4 Bacteriophage', group: 'virus', archetype: 'Lytic Hunter', role: 'Lytic Predator', defaultRegion: 'humus', cost: 4, inputs: {}, outputs: { atp: 0.2, nitrogen: 0.2 }, traits: ['Lytic Burst'], symbiotic: [] },
+      { id: 'amoebae', name: 'Amoebae', group: 'colonizer', archetype: 'Grazer', role: 'Grazer / Cyst', defaultRegion: 'swamp', cost: 5, inputs: { biomass: 0.15 }, outputs: { nitrogen: 0.35, waste: 0.1 }, traits: ['Phagocytosis'], symbiotic: [] }
     ];
 
     const ENCYCLOPEDIA_DATA = [
@@ -163,7 +216,8 @@
       { date: 'v3.5', area: 'HGT Trait Sharing (Restored)', status: 'Done', text: 'Restored runHorizontalGeneTransfer() inside simulationTick() with HGT badges on Colony cards.' },
       { date: 'v3.6', area: 'Active HGT & Baseline Drift', status: 'Done', text: 'Wired extraTraits into simulationTick() and added live Baseline Drift (ΔpH, ΔO₂) comparing against BIOME_BASELINES.' },
       { date: 'v3.7', area: 'Layered Congo Basin Map', status: 'Done', text: 'Upgraded Congo Basin map with stackable toggle layers (Terrain, Canopy Blanket, Fungal Web, pH/O₂ Heat, Flows & Hazards).' },
-      { date: 'v3.8', area: 'HTML Shell Recovery', status: 'Done', text: 'Restored full <!DOCTYPE html>, <head>, Tailwind CSS, and <script> wrapper so preview renders cleanly instead of raw code.' }
+      { date: 'v3.8', area: 'HTML Shell Recovery', status: 'Done', text: 'Restored full <!DOCTYPE html>, <head>, Tailwind CSS, and <script> wrapper so preview renders cleanly instead of raw code.' },
+      { date: 'v4.0', area: 'Modular Science Upgrade', status: 'Done', text: 'Added maps_data.js (MapGas/MapLight/MapFood), physics.js (ACS gas ratios + tropical Q10=2.16), biochemistry.js (Michaelis-Menten & stoichiometry), genes.js (numeric weights + Surface Mimicry disguise), Scenario Presets, Lab Genome Editor, Population Trend Sparklines, Behavior Archetypes, and Generate Ecosystem Report.' }
     ];
 
     /* =====================================================================
@@ -180,6 +234,8 @@
 
     function createInitialState() {
       const baselineZones = (typeof BIOME_BASELINES !== 'undefined' && BIOME_BASELINES.congo_basin?.zones) || null;
+      const zoneIds = Object.keys(REGION_DEFS);
+      const layers = (typeof createInitialMapLayers === 'function') ? createInitialMapLayers(zoneIds) : null;
       const regionData = {};
       Object.values(REGION_DEFS).forEach(r => {
         const b = baselineZones?.[r.id];
@@ -199,22 +255,24 @@
       HIGHWAY_LINKS.forEach(h => { highways[h.id] = h.defaultBw; });
 
       return {
-        saveVersion: 3,
+        saveVersion: 4,
         speed: 1,
         chemotaxisEnabled: true,
         lastTimestamp: Date.now(),
         regionData,
+        mapGas: layers ? layers.mapGas : null,
+        mapLight: layers ? layers.mapLight : null,
+        mapFood: layers ? layers.mapFood : null,
         organisms,
         highways,
         activeFlows: [],
-        eventLog: [`[${formatClock()}] Congo Basin initialized from baseline parameters.`],
+        eventLog: [`[${formatClock()}] Congo Basin initialized with modular Physics, Biochemistry & Genes v4.0.`],
         hgtLog: []
       };
     }
 
     function formatClock() {
-      const d = new Date();
-      return d.toTimeString().slice(0, 8);
+      return new Date().toTimeString().slice(0, 8);
     }
 
     function fmt(n) {
@@ -288,7 +346,7 @@
     }
 
     /* =====================================================================
-     * 3. SIMULATION ENGINE (Metabolism, Quorum, Chemotaxis, Active HGT)
+     * 3. SIMULATION ENGINE (Physics, Biochemistry, Genes, Quorum, Chemotaxis, HGT)
      * ===================================================================== */
     function getNeighbors(rId) {
       const list = [];
@@ -389,6 +447,10 @@
     }
 
     function simulationTick(dt) {
+      if (state.mapGas && typeof PHYSICS_ENGINE !== 'undefined') {
+        PHYSICS_ENGINE.stepGasDiffusion(state.mapGas, state.highways, HIGHWAY_LINKS, dt);
+      }
+
       for (const def of ORGANISM_DEFS) {
         const org = state.organisms[def.id];
         if (!org || org.count <= 0) continue;
@@ -396,29 +458,45 @@
         const rDef = REGION_DEFS[org.region];
         if (!rd || !rDef) continue;
 
-        let eff = 1.0;
-        const traits = [...(def.traits || []), ...(org.extraTraits || [])];
+        const profile = (typeof computeTraitProfile === 'function')
+          ? computeTraitProfile(def.traits || [], org.extraTraits || [])
+          : { fitnessCost: 0, acidResist: 0, heatOptBonus: 0, toxinEfflux: 0, biofilmShield: 0, nFixRate: 0, photoRate: 0, methaneYield: 0, phBuffer: 0, phageEvade: 0 };
 
-        // Baseline & active HGT plasmid interactions
-        if (rd.tempC > 45 && !traits.some(t => /Heat Shield|Taq|Silica/i.test(t))) eff *= 0.45;
-        if (rd.ph < 5.3 && !traits.some(t => /Acid/i.test(t))) eff *= 0.7;
-        if (rd.ph < 5.3 && traits.some(t => /Acid Buffering/i.test(t))) rd.ph = Math.min(rDef.ph, rd.ph + 0.01 * dt);
-        if (rd.resources.waste > 12 && !traits.some(t => /EPS|Biofilm|Siderophores|Efflux/i.test(t))) eff *= 0.72;
-        if (traits.some(t => /N2 Fixation|Nitrogenase/i.test(t))) rd.resources.nitrogen += 0.05 * org.count * dt;
-        if (rDef.light > 40 && traits.some(t => /Photosyn/i.test(t))) {
-          rd.resources.glucose += 0.04 * org.count * dt;
-          rd.resources.oxygen += 0.04 * org.count * dt;
+        const heatOptC = 27 + (profile.heatOptBonus || 0);
+        const tempMult = (typeof PHYSICS_ENGINE !== 'undefined')
+          ? PHYSICS_ENGINE.temperatureFactor(rd.tempC, heatOptC)
+          : (rd.tempC > 45 && profile.heatOptBonus < 20 ? 0.45 : 1.0);
+        const phMult = (typeof PHYSICS_ENGINE !== 'undefined')
+          ? PHYSICS_ENGINE.phFactor(rd.ph, 6.0, profile.acidResist || 0)
+          : 1.0;
+
+        let eff = tempMult * phMult * Math.max(0.55, 1.0 - (profile.fitnessCost || 0));
+
+        if (rd.resources.waste > 12 && (profile.biofilmShield + profile.toxinEfflux) < 0.35) eff *= 0.72;
+        if (profile.phBuffer > 0 && rd.ph < rDef.ph) rd.ph = Math.min(rDef.ph, rd.ph + profile.phBuffer * dt);
+        if (profile.nFixRate > 0) rd.resources.nitrogen += 0.08 * profile.nFixRate * org.count * dt;
+        if (rDef.light > 40 && profile.photoRate > 0) {
+          const lightPct = (typeof PHYSICS_ENGINE !== 'undefined')
+            ? PHYSICS_ENGINE.computeLightPct(rDef.light, state.regionData.canopy?.resources?.biomass || 25)
+            : rDef.light;
+          const lf = lightPct / 100;
+          rd.resources.glucose += 0.09 * profile.photoRate * lf * org.count * dt;
+          rd.resources.oxygen += 0.09 * profile.photoRate * lf * org.count * dt;
         }
-        if (traits.some(t => /Methanogenesis|Fermentation/i.test(t)) && rd.resources.waste > 2) {
-          const conv = Math.min(rd.resources.waste, 0.04 * org.count * dt);
+        if (profile.methaneYield > 0 && rd.resources.waste > 2) {
+          const conv = Math.min(rd.resources.waste, 0.07 * profile.methaneYield * org.count * dt);
           rd.resources.waste -= conv;
-          rd.resources.atp += conv * 0.8;
+          rd.resources.atp += conv * 0.85;
+          if (state.mapGas?.[org.region]) state.mapGas[org.region].ch4 += conv * 0.05;
         }
 
-        // Inputs check
         let scale = org.count * eff * dt * 0.25;
         for (const [k, v] of Object.entries(def.inputs || {})) {
-          if ((rd.resources[k] || 0) < v * scale) scale = 0;
+          const avail = rd.resources[k] || 0;
+          if (avail < v * scale) scale = 0;
+          else if (typeof BIOCHEMISTRY !== 'undefined') {
+            scale *= Math.max(0.2, BIOCHEMISTRY.michaelisMenten(avail, 1.15, 6.0));
+          }
         }
         if (scale > 0) {
           for (const [k, v] of Object.entries(def.inputs || {})) rd.resources[k] = Math.max(0, rd.resources[k] - v * scale);
@@ -426,7 +504,17 @@
         }
       }
 
-      // Highway diffusion
+      popSampleTimer += dt;
+      if (popSampleTimer >= 2.0) {
+        popSampleTimer = 0;
+        for (const def of ORGANISM_DEFS) {
+          const arr = popHistory[def.id] || [];
+          arr.push(state.organisms[def.id]?.count || 0);
+          if (arr.length > 20) arr.shift();
+          popHistory[def.id] = arr;
+        }
+      }
+
       for (const h of HIGHWAY_LINKS) {
         const bw = state.highways[h.id] || 0;
         if (bw <= 0) continue;
@@ -537,30 +625,18 @@
                   <stop offset="100%" stop-color="#082f49" />
                 </radialGradient>
               </defs>
-
-              <!-- Subtle Starfield -->
               <circle cx="42" cy="38" r="1.2" fill="#e2e8f0" opacity="0.6" />
               <circle cx="375" cy="45" r="1.5" fill="#bae6fd" opacity="0.7" />
               <circle cx="68" cy="215" r="1" fill="#e2e8f0" opacity="0.5" />
               <circle cx="355" cy="205" r="1.3" fill="#e2e8f0" opacity="0.6" />
               <circle cx="310" cy="30" r="1" fill="#fde68a" opacity="0.5" />
               <circle cx="110" cy="60" r="1" fill="#e2e8f0" opacity="0.4" />
-
-              <!-- Atmospheric Halo -->
               <circle cx="210" cy="130" r="108" fill="url(#planetGlow)" />
-
-              <!-- Globe Sphere -->
               <circle cx="210" cy="130" r="88" fill="url(#oceanGrad)" stroke="#38bdf8" stroke-opacity="0.45" stroke-width="1.5" />
-
-              <!-- Stylized Continents -->
               <path d="M 135,88 C 148,70 175,68 188,84 C 194,95 182,115 170,122 C 160,128 158,148 168,164 C 175,176 164,195 152,188 C 142,180 144,152 138,136 C 130,118 124,104 135,88 Z" fill="#065f46" opacity="0.82" />
               <path d="M 205,76 C 228,68 258,78 268,98 C 276,114 265,138 252,155 C 242,168 228,186 218,176 C 208,165 204,138 196,122 C 188,104 190,82 205,76 Z" fill="#047857" opacity="0.9" />
               <path d="M 255,148 C 272,144 286,158 282,175 C 278,190 258,192 248,180 C 240,170 242,152 255,148 Z" fill="#0f766e" opacity="0.55" />
-
-              <!-- Orbital Ring -->
               <ellipse cx="210" cy="130" rx="135" ry="26" fill="none" stroke="#38bdf8" stroke-opacity="0.22" stroke-width="1" stroke-dasharray="5 5" transform="rotate(-12 210 130)" />
-
-              <!-- Active Biome Marker: Congo Basin -->
               <g class="cursor-pointer" onclick="mapZoom='congo';renderMap();">
                 <circle cx="232" cy="126" r="14" fill="#10b981" fill-opacity="0.25" stroke="#34d399" stroke-width="1.5" />
                 <circle cx="232" cy="126" r="6" fill="#34d399" stroke="#ffffff" stroke-width="1.5" />
@@ -568,8 +644,6 @@
                 <text x="254" y="125" fill="#6ee7b7" font-size="9" font-weight="bold">CONGO BASIN (ACTIVE)</text>
                 <text x="254" y="135" fill="#cbd5e1" font-size="7.5">BIO ${fmt(g.biomass)} • 6 Zones →</text>
               </g>
-
-              <!-- Planned Biome Markers -->
               <g opacity="0.7">
                 <circle cx="152" cy="142" r="4" fill="#fbbf24" />
                 <text x="72" y="145" fill="#fde68a" font-size="7.5" font-weight="bold">AMAZON (SOON)</text>
@@ -598,6 +672,7 @@
       const base = (typeof BIOME_BASELINES !== 'undefined' && BIOME_BASELINES.congo_basin?.zones?.[selectedRegion]?.abioticBaseline) || rDef;
       const dPh = (rd.ph - base.ph).toFixed(2);
       const dO2 = (rd.o2 - base.o2).toFixed(1);
+      const gas = state.mapGas?.[selectedRegion];
 
       const layerButtonsHtml = [
         ['terrain', 'Terrain'],
@@ -683,7 +758,7 @@
             ${Object.values(REGION_DEFS).map(r => {
               const active = r.id === selectedRegion;
               const loc = state.regionData[r.id];
-              let fillHex = '#0f172a', strokeHex = active ? '#fff' : '#64748b', badge = '';
+              let fillHex = '#0f172a', badge = '';
               if (mapLens === 'foods') {
                 const [tk, tv] = Object.entries(loc.resources).sort((a, b) => b[1] - a[1])[0];
                 fillHex = RESOURCE_META[tk]?.color || '#34d399';
@@ -714,6 +789,7 @@
             <div class="flex flex-wrap gap-2 text-[10px] font-mono text-slate-300">
               <span>pH ${rd.ph.toFixed(2)} (base ${base.ph}, Δ${dPh >= 0 ? '+' : ''}${dPh})</span>
               <span>• O₂ ${rd.o2.toFixed(1)}% (base ${base.o2}%, Δ${dO2 >= 0 ? '+' : ''}${dO2}%)</span>
+              ${gas ? `<span>• CH₄ ${gas.ch4.toFixed(2)}% • H₂S ${gas.h2s.toFixed(2)}%</span>` : ''}
             </div>
           </div>
         </div>
@@ -745,27 +821,57 @@
       renderAll();
     }
 
+    function renderSparkline(values, color = '#34d399') {
+      if (!values || values.length < 2) return `<svg viewBox="0 0 60 18" class="w-16 h-4 opacity-40"><line x1="0" y1="9" x2="60" y2="9" stroke="${color}" stroke-width="1.2" /></svg>`;
+      const min = Math.min(...values);
+      const max = Math.max(...values, min + 1);
+      const pts = values.map((v, i) => {
+        const x = (i / (values.length - 1)) * 60;
+        const y = 16 - ((v - min) / (max - min)) * 14;
+        return `${x.toFixed(1)},${y.toFixed(1)}`;
+      }).join(' ');
+      return `<svg viewBox="0 0 60 18" class="w-16 h-4"><polyline fill="none" stroke="${color}" stroke-width="1.6" points="${pts}" /></svg>`;
+    }
+
     function renderColonies() {
       const panel = document.getElementById('panel-colonies');
       if (!panel) return;
-      panel.innerHTML = `<div class="grid sm:grid-cols-2 gap-2.5">
-        ${ORGANISM_DEFS.map(d => {
+      const archetypes = ['All', ...Object.keys((typeof BEHAVIOR_ARCHETYPES !== 'undefined') ? BEHAVIOR_ARCHETYPES : {})];
+      const filtered = ORGANISM_DEFS.filter(d => archetypeFilter === 'All' || d.archetype === archetypeFilter);
+      panel.innerHTML = `
+        <div class="glass rounded-2xl p-3 space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="text-xs font-bold text-white">Population Panel & Behavior Archetypes</h2>
+            <span class="text-[10px] font-mono text-slate-400">${filtered.length} species</span>
+          </div>
+          <div class="flex flex-wrap gap-1.5 text-[10px]">
+            ${archetypes.map(a => `
+              <button onclick="archetypeFilter='${a}';renderColonies();" class="px-2 py-0.5 rounded-full border font-semibold transition ${archetypeFilter === a ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/50' : 'bg-slate-900 text-slate-400 border-slate-800'}">${a}</button>
+            `).join('')}
+          </div>
+        </div>
+        <div class="grid sm:grid-cols-2 gap-2.5">
+        ${filtered.map(d => {
           const o = state.organisms[d.id];
           const cap = getEffectiveCap(o.region);
           const hgt = o.extraTraits || [];
+          const archMeta = (typeof BEHAVIOR_ARCHETYPES !== 'undefined' && BEHAVIOR_ARCHETYPES[d.archetype]) || { color: '#34d399', badge: 'bg-slate-800 text-slate-300 border-slate-700' };
+          const profile = (typeof computeTraitProfile === 'function') ? computeTraitProfile(d.traits, hgt) : { fitnessCost: 0 };
           return `
             <div class="glass rounded-xl p-3 space-y-2">
               <div class="flex items-start justify-between gap-2">
                 <div>
-                  <div class="font-bold text-xs text-white flex items-center gap-1.5">
+                  <div class="font-bold text-xs text-white flex flex-wrap items-center gap-1.5">
                     <span>${d.name}</span>
+                    <span class="px-1.5 py-0.5 rounded text-[8.5px] border ${archMeta.badge}">${d.archetype || d.group}</span>
                     ${o.count >= 10 ? '<span class="px-1.5 py-0.5 rounded text-[9px] bg-fuchsia-500/20 text-fuchsia-300 border border-fuchsia-500/40">QUORUM</span>' : ''}
                   </div>
-                  <div class="text-[10px] text-slate-400">${d.role} • ${REGION_DEFS[o.region]?.short || o.region}</div>
-                  ${hgt.length ? `<div class="flex flex-wrap gap-1 mt-1">${hgt.map(t => `<span class="px-1 py-0.5 rounded text-[8.5px] bg-cyan-500/15 text-cyan-300 border border-cyan-500/40">+${t} (HGT)</span>`).join('')}</div>` : ''}
+                  <div class="text-[10px] text-slate-400">${d.role} • ${REGION_DEFS[o.region]?.short || o.region} • Burden ${(profile.fitnessCost * 100).toFixed(0)}%</div>
+                  ${hgt.length ? `<div class="flex flex-wrap gap-1 mt-1">${hgt.map(t => `<span class="px-1 py-0.5 rounded text-[8.5px] bg-cyan-500/15 text-cyan-300 border border-cyan-500/40">+${t}</span>`).join('')}</div>` : ''}
                 </div>
-                <div class="text-right">
+                <div class="text-right flex flex-col items-end">
                   <div class="font-mono text-sm font-bold text-emerald-300">×${o.count}</div>
+                  ${renderSparkline(popHistory[d.id], archMeta.color)}
                   <div class="text-[9px] text-slate-500">cap ${cap}</div>
                 </div>
               </div>
@@ -773,14 +879,14 @@
             </div>
           `;
         }).join('')}
-      </div>`;
+        </div>`;
     }
 
     function renderInteractions() {
       const panel = document.getElementById('panel-interactions');
       if (!panel) return;
       panel.innerHTML = `<div class="glass rounded-2xl p-3 space-y-2 text-xs">
-        <h2 class="font-bold text-white">Fungal Highways (Nutrient Diffusion)</h2>
+        <h2 class="font-bold text-white">Fungal Highways (Nutrient & Gas Diffusion)</h2>
         ${HIGHWAY_LINKS.map(h => `
           <div class="flex items-center justify-between gap-2 bg-slate-900/80 rounded-lg px-2.5 py-2 border border-slate-800">
             <span class="text-[11px] text-slate-200">${REGION_DEFS[h.a].short} ↔ ${REGION_DEFS[h.b].short}</span>
@@ -815,12 +921,85 @@
       showToast(`Triggered ${type} pulse!`);
     }
 
+    function applyScenario(key) {
+      const preset = SCENARIO_PRESETS[key];
+      if (!preset) return;
+      state = preset.apply();
+      saveGame();
+      renderAll();
+      showToast(`Loaded scenario: ${preset.name}`);
+    }
+
+    function spliceGene() {
+      const org = state.organisms[selectedEditorOrg];
+      const def = ORGANISM_DEFS.find(d => d.id === selectedEditorOrg);
+      if (!org || !def) return;
+      org.extraTraits = org.extraTraits || [];
+      if (def.traits.includes(selectedSpliceGene) || org.extraTraits.includes(selectedSpliceGene)) {
+        return showToast('Organism already carries this gene.');
+      }
+      org.extraTraits.push(selectedSpliceGene);
+      const msg = `LAB SPLICE: Inserted "${selectedSpliceGene}" plasmid into ${def.name}.`;
+      state.hgtLog.unshift(`[${formatClock()}] ${msg}`);
+      addEvent(msg);
+      saveGame();
+      renderControls();
+      showToast(`Spliced ${selectedSpliceGene} into ${def.name}!`);
+    }
+
+    function removeGene(trait) {
+      const org = state.organisms[selectedEditorOrg];
+      if (!org || !org.extraTraits) return;
+      org.extraTraits = org.extraTraits.filter(t => t !== trait);
+      saveGame();
+      renderControls();
+      showToast(`Removed ${trait} plasmid.`);
+    }
+
+    function generateEcosystemReport() {
+      const g = getGlobalResources();
+      const lines = [
+        `# MICRO-COSM Ecosystem Report (${new Date().toISOString()})`,
+        `## Global Pool`,
+        `- BIO: ${fmt(g.biomass)} | GLU: ${fmt(g.glucose)} | NIT: ${fmt(g.nitrogen)} | O₂: ${fmt(g.oxygen)} | ATP: ${fmt(g.atp)} | TOX: ${fmt(g.waste)}`,
+        `## Regional Drift vs Baseline`
+      ];
+      Object.values(REGION_DEFS).forEach(r => {
+        const rd = state.regionData[r.id];
+        const gas = state.mapGas?.[r.id];
+        const ch4 = gas ? ` | CH₄ ${gas.ch4.toFixed(2)}%` : '';
+        lines.push(`- **${r.name}**: pH ${rd.ph.toFixed(2)} (base ${r.ph}), O₂ ${rd.o2.toFixed(1)}%, Temp ${rd.tempC}°C${ch4}`);
+      });
+      lines.push(`## Active Quorum Colonies (×10+)`);
+      const q = ORGANISM_DEFS.filter(d => (state.organisms[d.id]?.count || 0) >= 10);
+      lines.push(q.length ? q.map(d => `- ${d.name} (×${state.organisms[d.id].count} in ${state.organisms[d.id].region})`).join('\n') : `- None yet`);
+      const text = lines.join('\n');
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+      addEvent('REPORT: Exported Ecosystem Snapshot Report to clipboard.');
+      showToast('Ecosystem Report copied to clipboard!');
+    }
+
     function renderControls() {
       const panel = document.getElementById('panel-controls');
       if (!panel) return;
+      const edDef = ORGANISM_DEFS.find(d => d.id === selectedEditorOrg) || ORGANISM_DEFS[0];
+      const edOrg = state.organisms[edDef.id];
+      const edProfile = (typeof computeTraitProfile === 'function')
+        ? computeTraitProfile(edDef.traits, edOrg.extraTraits || [])
+        : { fitnessCost: 0, acidResist: 0, biofilmShield: 0, phageEvade: 0, heatOptBonus: 0 };
+      const allGenes = (typeof GENE_LIBRARY !== 'undefined') ? Object.keys(GENE_LIBRARY) : ['Surface Mimicry'];
+
       panel.innerHTML = `
         <div class="glass rounded-2xl p-3 space-y-3 text-xs">
-          <h2 class="font-bold text-white">Lab Controls & Pulses</h2>
+          <div class="flex items-center justify-between gap-2">
+            <h2 class="font-bold text-white">Lab Controls & Pulses</h2>
+            <button onclick="generateEcosystemReport()" class="px-2.5 py-1 rounded-lg bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 font-semibold text-[10px]">Generate Ecosystem Report</button>
+          </div>
           <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
             <button onclick="triggerPulse('rain')" class="py-2 rounded-lg bg-sky-500/20 text-sky-300 border border-sky-500/40 font-semibold">Rain Pulse</button>
             <button onclick="triggerPulse('leaf')" class="py-2 rounded-lg bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-semibold">Leaf Fall</button>
@@ -831,11 +1010,47 @@
             <input type="checkbox" ${state.chemotaxisEnabled ? 'checked' : ''} onchange="state.chemotaxisEnabled=this.checked;saveGame();" class="accent-cyan-400" />
             Enable Active Chemotaxis (Food/Prey/Symbiosis/Escape)
           </label>
-          <div class="space-y-1">
-            <div class="font-bold text-white">Recent HGT Plasmid Transfers</div>
-            <div class="max-h-32 overflow-y-auto space-y-1 text-[10px] font-mono text-cyan-200">
-              ${state.hgtLog.length ? state.hgtLog.map(l => `<div class="bg-slate-900/80 rounded px-2 py-1 border border-slate-800">${l}</div>`).join('') : '<div class="text-slate-500">No plasmid swaps logged yet.</div>'}
+        </div>
+
+        <div class="glass rounded-2xl p-3 space-y-2.5 text-xs">
+          <h2 class="font-bold text-white">Genome Editor (Plasmid Designer)</h2>
+          <p class="text-[10px] text-slate-400">Directly linked to <code>genes.js</code>, <code>physics.js</code>, and <code>biochemistry.js</code>. Spliced genes change metabolic burden, pH/heat tolerance, and phage evasion live.</p>
+          <div class="grid sm:grid-cols-2 gap-2">
+            <select onchange="selectedEditorOrg=this.value;renderControls();" class="px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-white text-[11px]">
+              ${ORGANISM_DEFS.map(d => `<option value="${d.id}" ${d.id===selectedEditorOrg?'selected':''}>${d.name} (${d.archetype})</option>`).join('')}
+            </select>
+            <div class="flex gap-1.5">
+              <select onchange="selectedSpliceGene=this.value;" class="flex-1 px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-white text-[11px]">
+                ${allGenes.map(g => `<option value="${g}" ${g===selectedSpliceGene?'selected':''}>${g}</option>`).join('')}
+              </select>
+              <button onclick="spliceGene()" class="px-3 py-1.5 rounded-lg bg-fuchsia-600/30 text-fuchsia-200 border border-fuchsia-500/50 font-semibold text-[11px]">Splice</button>
             </div>
+          </div>
+          <div class="bg-slate-900/85 border border-slate-800 rounded-xl p-2.5 space-y-1.5 text-[10px] font-mono">
+            <div class="text-slate-300">Net Burden: <span class="text-amber-300">${(edProfile.fitnessCost*100).toFixed(1)}%</span> • AcidRes: <span class="text-emerald-300">${edProfile.acidResist.toFixed(2)}</span> • PhageEvade: <span class="text-cyan-300">${edProfile.phageEvade.toFixed(2)}</span> • HeatOpt: <span class="text-orange-300">${(27 + edProfile.heatOptBonus).toFixed(0)}°C</span></div>
+            <div class="flex flex-wrap gap-1">
+              ${edDef.traits.map(t => `<span class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">${t} (innate)</span>`).join('')}
+              ${(edOrg.extraTraits || []).map(t => `<button onclick="removeGene('${t}')" class="px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-200 border border-cyan-500/40">+${t} ×</button>`).join('')}
+            </div>
+          </div>
+        </div>
+
+        <div class="glass rounded-2xl p-3 space-y-2 text-xs">
+          <h2 class="font-bold text-white">Scenario Presets</h2>
+          <div class="grid sm:grid-cols-2 gap-2">
+            ${Object.entries(SCENARIO_PRESETS).map(([k, p]) => `
+              <button onclick="applyScenario('${k}')" class="text-left p-2.5 rounded-xl bg-slate-900/85 hover:bg-slate-800 border border-slate-800 transition">
+                <div class="font-bold text-emerald-300 text-[11px]">${p.name}</div>
+                <div class="text-[10px] text-slate-400 mt-0.5">${p.desc}</div>
+              </button>
+            `).join('')}
+          </div>
+        </div>
+
+        <div class="glass rounded-2xl p-3 space-y-1 text-xs">
+          <div class="font-bold text-white">Recent HGT & Engineered Plasmid Transfers</div>
+          <div class="max-h-32 overflow-y-auto space-y-1 text-[10px] font-mono text-cyan-200">
+            ${state.hgtLog.length ? state.hgtLog.map(l => `<div class="bg-slate-900/80 rounded px-2 py-1 border border-slate-800">${l}</div>`).join('') : '<div class="text-slate-500">No plasmid swaps logged yet.</div>'}
           </div>
         </div>
       `;

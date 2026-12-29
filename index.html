@@ -522,7 +522,7 @@
           rb[k] += diff;
         }
       }
-
+if (typeof syncMicrocosmO2 === 'function') syncMicrocosmO2(state);
       quorumEffectTimer += dt;
       if (quorumEffectTimer >= 12) {
         quorumEffectTimer = 0;

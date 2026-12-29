@@ -11,12 +11,12 @@ const BEHAVIOR_ARCHETYPES = Object.freeze({
 });
 
 const GENE_CATALOG = Object.freeze({
-  acid_tolerance:  { id: 'acid_tolerance',  name: 'Acid Tolerance',  burden: 0.08, acidResist: 0.45, toxinShield: 0.10, phageEvasion: 0.00, heatBonusC: 0,  phBuffer: 0.003, bonusRates: {} },
-  eps_biofilm:     { id: 'eps_biofilm',     name: 'EPS Biofilm',     burden: 0.14, acidResist: 0.30, toxinShield: 0.50, phageEvasion: 0.35, heatBonusC: 4,  phBuffer: 0.001, bonusRates: {} },
-  heat_shield:     { id: 'heat_shield',     name: 'Heat Shield',     burden: 0.10, acidResist: 0.05, toxinShield: 0.15, phageEvasion: 0.00, heatBonusC: 28, phBuffer: 0.000, bonusRates: {} },
-  n2_fixation:     { id: 'n2_fixation',     name: 'N2 Fixation',     burden: 0.16, acidResist: 0.00, toxinShield: 0.00, phageEvasion: 0.00, heatBonusC: 0,  phBuffer: 0.000, bonusRates: { nitrogen: 0.06 } },
-  surface_mimicry: { id: 'surface_mimicry', name: 'Surface Mimicry', burden: 0.12, acidResist: 0.00, toxinShield: 0.10, phageEvasion: 0.60, heatBonusC: 0,  phBuffer: 0.000, bonusRates: {} },
-  siderophores:    { id: 'siderophores',    name: 'Siderophores',    burden: 0.09, acidResist: 0.00, toxinShield: 0.25, phageEvasion: 0.05, heatBonusC: 0,  phBuffer: 0.000, bonusRates: { atp: 0.04 } }
+  acid_tolerance:  { id: 'acid_tolerance',  name: 'Acid Tolerance',  burden: 0.08, acidResist: 0.45, biofilmShield: 0.10, toxinShield: 0.10, phageEvasion: 0.00, heatBonusC: 0,  phBuffer: 0.003, bonusRates: {} },
+  eps_biofilm:     { id: 'eps_biofilm',     name: 'EPS Biofilm',     burden: 0.14, acidResist: 0.30, biofilmShield: 0.55, toxinShield: 0.35, phageEvasion: 0.35, heatBonusC: 4,  phBuffer: 0.001, bonusRates: {} },
+  heat_shield:     { id: 'heat_shield',     name: 'Heat Shield',     burden: 0.10, acidResist: 0.05, biofilmShield: 0.10, toxinShield: 0.15, phageEvasion: 0.00, heatBonusC: 28, phBuffer: 0.000, bonusRates: {} },
+  n2_fixation:     { id: 'n2_fixation',     name: 'N2 Fixation',     burden: 0.16, acidResist: 0.00, biofilmShield: 0.00, toxinShield: 0.00, phageEvasion: 0.00, heatBonusC: 0,  phBuffer: 0.000, bonusRates: { nitrogen: 0.06 } },
+  surface_mimicry: { id: 'surface_mimicry', name: 'Surface Mimicry', burden: 0.12, acidResist: 0.00, biofilmShield: 0.05, toxinShield: 0.10, phageEvasion: 0.60, heatBonusC: 0,  phBuffer: 0.000, bonusRates: {} },
+  siderophores:    { id: 'siderophores',    name: 'Siderophores',    burden: 0.09, acidResist: 0.00, biofilmShield: 0.10, toxinShield: 0.40, phageEvasion: 0.05, heatBonusC: 0,  phBuffer: 0.000, bonusRates: { atp: 0.04 } }
 });
 
 const GENE_LIBRARY = Object.freeze(
@@ -40,6 +40,7 @@ const GENES = {
     const mods = {
       burden: 0,
       acidResist: 0,
+      biofilmShield: 0,
       toxinShield: 0,
       phageEvasion: 0,
       heatBonusC: 0,
@@ -52,6 +53,7 @@ const GENES = {
       if (!gene) continue;
       mods.burden += gene.burden || 0;
       mods.acidResist = Math.min(0.85, mods.acidResist + (gene.acidResist || 0));
+      mods.biofilmShield = Math.min(0.85, mods.biofilmShield + (gene.biofilmShield || 0));
       mods.toxinShield = Math.min(0.85, mods.toxinShield + (gene.toxinShield || 0));
       mods.phageEvasion = Math.min(0.85, mods.phageEvasion + (gene.phageEvasion || 0));
       mods.heatBonusC += gene.heatBonusC || 0;
@@ -71,7 +73,7 @@ function computeTraitProfile(innateTraits = [], extraTraits = []) {
     fitnessCost: mods.burden,
     acidResist: mods.acidResist,
     toxinEfflux: mods.toxinShield,
-    biofilmShield: mods.toxinShield,
+    biofilmShield: mods.biofilmShield,
     phageEvade: mods.phageEvasion,
     heatOptBonus: mods.heatBonusC,
     phBuffer: mods.phBuffer,

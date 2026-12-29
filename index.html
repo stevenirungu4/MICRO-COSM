@@ -232,6 +232,16 @@
     let quorumEffectTimer = 0;
     let lastFrameTime = performance.now();
 
+    function escapeHtml(s) {
+      return String(s ?? '').replace(/[&<>"']/g, c => ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;'
+      }[c]));
+    }
+
     function createInitialState() {
       const baselineZones = (typeof BIOME_BASELINES !== 'undefined' && BIOME_BASELINES.congo_basin?.zones) || null;
       const zoneIds = Object.keys(REGION_DEFS);
@@ -481,6 +491,13 @@
           }
         }
 
+        if (def.reactionKey) {
+          const rxn = (typeof BIOCHEMISTRY !== 'undefined') ? BIOCHEMISTRY.reactions?.[def.reactionKey] : null;
+          if (rxn?.requiresLight && typeof rd.resources.co2 !== 'number') {
+            rd.resources.co2 = state.mapGas?.[org.region]?.co2 ?? 0.2;
+          }
+        }
+
         let scale = org.count * eff * dt * 0.25;
         for (const [k, v] of Object.entries(def.inputs || {})) {
           const avail = rd.resources[k] || 0;
@@ -500,6 +517,15 @@
         Object.entries(state.regionData).forEach(([zId, rd]) => { pools[zId] = rd.resources; });
         const hwList = HIGHWAY_LINKS.map(h => ({ ...h, bandwidth: state.highways[h.id] ?? h.defaultBw }));
         PHYSICS.diffusePools(pools, hwList, dt);
+      }
+
+      if (state.mapGas) {
+        for (const [zId, rd] of Object.entries(state.regionData)) {
+          const g = state.mapGas[zId];
+          if (!g) continue;
+          if (typeof rd.resources.ch4 === 'number') g.ch4 = Math.max(0, rd.resources.ch4);
+          if (typeof rd.resources.h2s === 'number') g.h2s = Math.max(0, rd.resources.h2s);
+        }
       }
 
       if (typeof syncMicrocosmO2 === 'function') syncMicrocosmO2(state);
@@ -790,7 +816,7 @@
         <div class="glass rounded-2xl p-3 space-y-2">
           <div class="text-xs font-bold text-white">Ecosystem History Log</div>
           <div class="max-h-40 overflow-y-auto space-y-1 text-[10px] font-mono text-slate-300">
-            ${(state.eventLog || []).map(l => `<div class="bg-slate-900/70 rounded px-2 py-1 border border-slate-800/80">${l}</div>`).join('')}
+            ${(state.eventLog || []).map(l => `<div class="bg-slate-900/70 rounded px-2 py-1 border border-slate-800/80">${escapeHtml(l)}</div>`).join('')}
           </div>
         </div>
       `;
@@ -855,7 +881,7 @@
                     ${o.count >= 10 ? '<span class="px-1.5 py-0.5 rounded text-[9px] bg-fuchsia-500/20 text-fuchsia-300 border border-fuchsia-500/40">QUORUM</span>' : ''}
                   </div>
                   <div class="text-[10px] text-slate-400">${d.role} • ${REGION_DEFS[o.region]?.short || o.region} • Burden ${(profile.fitnessCost * 100).toFixed(0)}%</div>
-                  ${hgt.length ? `<div class="flex flex-wrap gap-1 mt-1">${hgt.map(t => `<span class="px-1 py-0.5 rounded text-[8.5px] bg-cyan-500/15 text-cyan-300 border border-cyan-500/40">+${t}</span>`).join('')}</div>` : ''}
+                  ${hgt.length ? `<div class="flex flex-wrap gap-1 mt-1">${hgt.map(t => `<span class="px-1 py-0.5 rounded text-[8.5px] bg-cyan-500/15 text-cyan-300 border border-cyan-500/40">+${escapeHtml(t)}</span>`).join('')}</div>` : ''}
                 </div>
                 <div class="text-right flex flex-col items-end">
                   <div class="font-mono text-sm font-bold text-emerald-300">×${o.count}</div>
@@ -875,12 +901,28 @@
       if (!panel) return;
       panel.innerHTML = `<div class="glass rounded-2xl p-3 space-y-2 text-xs">
         <h2 class="font-bold text-white">Fungal Highways (Nutrient & Gas Diffusion)</h2>
-        ${HIGHWAY_LINKS.map(h => `
-          <div class="flex items-center justify-between gap-2 bg-slate-900/80 rounded-lg px-2.5 py-2 border border-slate-800">
-            <span class="text-[11px] text-slate-200">${REGION_DEFS[h.a].short} ↔ ${REGION_DEFS[h.b].short}</span>
-            <input type="range" min="0" max="1" step="0.05" value="${state.highways[h.id]}" oninput="state.highways['${h.id}']=parseFloat(this.value);" class="w-28 accent-amber-400" />
-          </div>
-        `).join('')}
+        ${HIGHWAY_LINKS.map(h => {
+          const bw = Number(state.highways[h.id] ?? h.defaultBw ?? 0);
+          const pct = Math.round(bw * 100);
+          return `
+            <div class="flex items-center justify-between gap-2 bg-slate-900/80 rounded-lg px-2.5 py-2 border border-slate-800">
+              <span class="text-[11px] text-slate-200">${REGION_DEFS[h.a].short} ↔ ${REGION_DEFS[h.b].short}</span>
+              <div class="flex items-center gap-2">
+                <input
+                  type="range"
+                  min="0"
+                  max="1"
+                  step="0.05"
+                  value="${bw}"
+                  oninput="const v = parseFloat(this.value); state.highways['${h.id}'] = v; const lbl = this.nextElementSibling; if (lbl) lbl.textContent = Math.round(v * 100) + '%';"
+                  onchange="saveGame();"
+                  class="w-28 accent-amber-400"
+                />
+                <span class="w-10 text-right font-mono text-[10px] text-amber-300">${pct}%</span>
+              </div>
+            </div>
+          `;
+        }).join('')}
       </div>`;
     }
 
@@ -953,7 +995,7 @@
       document.body.removeChild(ta);
     }
 
-    function generateEcosystemReport() {
+    async function generateEcosystemReport() {
       const g = getGlobalResources();
       const lines = [
         `# MICRO-COSM Ecosystem Report (${new Date().toISOString()})`,
@@ -963,22 +1005,33 @@
       ];
       Object.values(REGION_DEFS).forEach(r => {
         const rd = state.regionData[r.id];
+        const basePh = BIOME_BASELINES?.congo_basin?.zones?.[r.id]?.abioticBaseline?.ph ?? r.ph;
         const gas = state.mapGas?.[r.id];
         const ch4 = gas ? ` | CH₄ ${gas.ch4.toFixed(2)}%` : '';
-        lines.push(`- **${r.name}**: pH ${rd.ph.toFixed(2)} (base ${r.ph}), O₂ ${rd.o2.toFixed(1)}%, Temp ${rd.tempC}°C${ch4}`);
+        lines.push(`- **${r.name}**: pH ${rd.ph.toFixed(2)} (base ${basePh}), O₂ ${rd.o2.toFixed(1)}%, Temp ${rd.tempC}°C${ch4}`);
       });
       lines.push(`## Active Quorum Colonies (×10+)`);
       const q = ORGANISM_DEFS.filter(d => (state.organisms[d.id]?.count || 0) >= 10);
       lines.push(q.length ? q.map(d => `- ${d.name} (×${state.organisms[d.id].count} in ${state.organisms[d.id].region})`).join('\n') : `- None yet`);
       const text = lines.join('\n');
 
-      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-        navigator.clipboard.writeText(text).catch(() => fallbackCopy(text));
-      } else {
-        fallbackCopy(text);
+      try {
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+          await navigator.clipboard.writeText(text);
+        } else {
+          fallbackCopy(text);
+        }
+        addEvent('REPORT: Exported Ecosystem Snapshot Report to clipboard.');
+        showToast('Ecosystem Report copied to clipboard!');
+      } catch (e) {
+        try {
+          fallbackCopy(text);
+          addEvent('REPORT: Exported Ecosystem Snapshot Report via fallback copy.');
+          showToast('Ecosystem Report copied to clipboard!');
+        } catch (err) {
+          showToast('Could not copy report to clipboard.');
+        }
       }
-      addEvent('REPORT: Exported Ecosystem Snapshot Report to clipboard.');
-      showToast('Ecosystem Report copied to clipboard!');
     }
 
     function renderControls() {
@@ -1018,7 +1071,7 @@
             </select>
             <div class="flex gap-1.5">
               <select onchange="selectedSpliceGene=this.value;" class="flex-1 px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-white text-[11px]">
-                ${allGenes.map(g => `<option value="${g}" ${g===selectedSpliceGene?'selected':''}>${g}</option>`).join('')}
+                ${allGenes.map(g => `<option value="${g}" ${g===selectedSpliceGene?'selected':''}>${escapeHtml(g)}</option>`).join('')}
               </select>
               <button onclick="spliceGene()" class="px-3 py-1.5 rounded-lg bg-fuchsia-600/30 text-fuchsia-200 border border-fuchsia-500/50 font-semibold text-[11px]">Splice</button>
             </div>
@@ -1026,8 +1079,8 @@
           <div class="bg-slate-900/85 border border-slate-800 rounded-xl p-2.5 space-y-1.5 text-[10px] font-mono">
             <div class="text-slate-300">Net Burden: <span class="text-amber-300">${(edProfile.fitnessCost*100).toFixed(1)}%</span> • AcidRes: <span class="text-emerald-300">${edProfile.acidResist.toFixed(2)}</span> • PhageEvade: <span class="text-cyan-300">${edProfile.phageEvade.toFixed(2)}</span> • HeatOpt: <span class="text-orange-300">${(27 + edProfile.heatOptBonus).toFixed(0)}°C</span></div>
             <div class="flex flex-wrap gap-1">
-              ${edDef.traits.map(t => `<span class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">${t} (innate)</span>`).join('')}
-              ${(edOrg.extraTraits || []).map(t => `<button onclick="removeGene('${t}')" class="px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-200 border border-cyan-500/40">+${t} ×</button>`).join('')}
+              ${edDef.traits.map(t => `<span class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">${escapeHtml(t)} (innate)</span>`).join('')}
+              ${(edOrg.extraTraits || []).map(t => `<button onclick="removeGene('${escapeHtml(t)}')" class="px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-200 border border-cyan-500/40">+${escapeHtml(t)} ×</button>`).join('')}
             </div>
           </div>
         </div>
@@ -1047,7 +1100,7 @@
         <div class="glass rounded-2xl p-3 space-y-1 text-xs">
           <div class="font-bold text-white">Recent HGT & Engineered Plasmid Transfers</div>
           <div class="max-h-32 overflow-y-auto space-y-1 text-[10px] font-mono text-cyan-200">
-            ${state.hgtLog.length ? state.hgtLog.map(l => `<div class="bg-slate-900/80 rounded px-2 py-1 border border-slate-800">${l}</div>`).join('') : '<div class="text-slate-500">No plasmid swaps logged yet.</div>'}
+            ${state.hgtLog.length ? state.hgtLog.map(l => `<div class="bg-slate-900/80 rounded px-2 py-1 border border-slate-800">${escapeHtml(l)}</div>`).join('') : '<div class="text-slate-500">No plasmid swaps logged yet.</div>'}
           </div>
         </div>
       `;
@@ -1056,20 +1109,33 @@
     function renderCodex() {
       const panel = document.getElementById('panel-codex');
       if (!panel) return;
+      const biomes = ['All', ...new Set(ENCYCLOPEDIA_DATA.map(e => e.biome))];
+      const groups = ['All', ...new Set(ENCYCLOPEDIA_DATA.map(e => e.group))];
+      const q = codexSearch.trim().toLowerCase();
       const filtered = ENCYCLOPEDIA_DATA.filter(e =>
         (codexBiome === 'All' || e.biome === codexBiome) &&
         (codexGroup === 'All' || e.group === codexGroup) &&
-        (e.name.toLowerCase().includes(codexSearch.toLowerCase()) || e.notes.toLowerCase().includes(codexSearch.toLowerCase()))
+        (!q || e.name.toLowerCase().includes(q) || e.compounds.toLowerCase().includes(q) || e.notes.toLowerCase().includes(q))
       );
       panel.innerHTML = `
         <div class="glass rounded-2xl p-3 space-y-3">
-          <input type="text" value="${codexSearch}" oninput="codexSearch=this.value;renderCodex();" placeholder="Search Codex..." class="w-full px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white" />
+          <div class="flex flex-wrap gap-1.5 text-[10px]">
+            ${biomes.map(b => `
+              <button onclick="codexBiome='${escapeHtml(b)}';renderCodex();" class="px-2 py-0.5 rounded-full border font-semibold transition ${codexBiome === b ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/50' : 'bg-slate-900 text-slate-400 border-slate-800'}">${escapeHtml(b)}</button>
+            `).join('')}
+          </div>
+          <div class="flex flex-wrap gap-1.5 text-[10px]">
+            ${groups.map(g => `
+              <button onclick="codexGroup='${escapeHtml(g)}';renderCodex();" class="px-2 py-0.5 rounded-full border font-semibold transition ${codexGroup === g ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/50' : 'bg-slate-900 text-slate-400 border-slate-800'}">${escapeHtml(g)}</button>
+            `).join('')}
+          </div>
+          <input type="text" value="${escapeHtml(codexSearch)}" oninput="codexSearch=this.value;renderCodex();" placeholder="Search Codex..." class="w-full px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white" />
           <div class="space-y-2">
             ${filtered.map(e => `
               <div class="bg-slate-900/85 border border-slate-800 rounded-xl p-2.5 text-[11px]">
-                <div class="font-bold text-white">${e.name} <span class="text-emerald-400 font-normal">(${e.biome} • ${e.group})</span></div>
-                <div class="text-slate-400">${e.niche} — ${e.compounds}</div>
-                <div class="text-slate-300 mt-0.5">${e.notes}</div>
+                <div class="font-bold text-white">${escapeHtml(e.name)} <span class="text-emerald-400 font-normal">(${escapeHtml(e.biome)} • ${escapeHtml(e.group)})</span></div>
+                <div class="text-slate-400">${escapeHtml(e.niche)} — ${escapeHtml(e.compounds)}</div>
+                <div class="text-slate-300 mt-0.5">${escapeHtml(e.notes)}</div>
               </div>
             `).join('')}
           </div>
@@ -1086,8 +1152,8 @@
           <div class="font-bold text-xs text-white">World-Building & Mechanics Ideas</div>
           ${all.map(i => `
             <div class="bg-slate-900/85 border border-slate-800 rounded-xl p-2.5 text-[11px]">
-              <div class="font-bold text-amber-300">${i.title} <span class="text-slate-500 font-normal">(${i.category})</span></div>
-              <div class="text-slate-300 mt-0.5">${i.body}</div>
+              <div class="font-bold text-amber-300">${escapeHtml(i.title)} <span class="text-slate-500 font-normal">(${escapeHtml(i.category)})</span></div>
+              <div class="text-slate-300 mt-0.5">${escapeHtml(i.body)}</div>
             </div>
           `).join('')}
         </div>
@@ -1107,10 +1173,10 @@
             ${CHANGELOG_ENTRIES.map(c => `
               <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-2.5 text-[11px] space-y-1">
                 <div class="flex items-center justify-between gap-2">
-                  <span class="font-bold text-white">${c.area} <span class="text-slate-500 font-normal">(${c.date})</span></span>
-                  <span class="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">${c.status}</span>
+                  <span class="font-bold text-white">${escapeHtml(c.area)} <span class="text-slate-500 font-normal">(${escapeHtml(c.date)})</span></span>
+                  <span class="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">${escapeHtml(c.status)}</span>
                 </div>
-                <div class="text-slate-300 leading-relaxed">${c.text}</div>
+                <div class="text-slate-300 leading-relaxed">${escapeHtml(c.text)}</div>
               </div>
             `).join('')}
           </div>
@@ -1154,6 +1220,8 @@
       loadGame();
       renderAll();
       requestAnimationFrame(loop);
+      document.addEventListener('visibilitychange', () => { if (document.hidden) saveGame(); });
+      window.addEventListener('pagehide', saveGame);
       if ('serviceWorker' in navigator) {
         navigator.serviceWorker.register('./sw.js').catch(() => {});
       }

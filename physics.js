@@ -118,7 +118,7 @@ const PHYSICS = {
     }
 
     zoneState.ph = Math.max(3.5, Math.min(8.5, (zoneState.ph ?? basePh) + phDelta + (basePh - (zoneState.ph ?? basePh)) * 0.02 * dt));
-    zoneState.o2 = Math.max(0, Math.min(25, zonePool.oxygen ?? (zDef ? zDef.abioticBaseline.o2 : 10)));
+    zoneState.o2 = Math.max(0, Math.min(45, zonePool.oxygen ?? (zDef ? zDef.abioticBaseline.o2 : 10)));
     return { lightPct, phDelta };
   }
 };
@@ -128,8 +128,15 @@ const PHYSICS_ENGINE = PHYSICS;
 function syncMicrocosmO2(state) {
   if (!state?.regionData) return;
   for (const [zId, rd] of Object.entries(state.regionData)) {
-    const o2 = Math.max(0, Math.min(25, rd.resources?.oxygen ?? rd.o2 ?? 0));
+    const o2 = Math.max(0, Math.min(45, rd.resources?.oxygen ?? rd.o2 ?? 0));
     rd.o2 = o2;
-    if (state.mapGas?.[zId]) state.mapGas[zId].o2 = o2;
+    if (state.mapGas?.[zId]) {
+      state.mapGas[zId].o2 = Math.min(25, o2);
+      for (const g of ['co2', 'ch4', 'h2s']) {
+        if (typeof rd.resources?.[g] === 'number') {
+          state.mapGas[zId][g] = Math.max(0, rd.resources[g]);
+        }
+      }
+    }
   }
 }

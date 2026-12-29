@@ -1,70 +1,72 @@
 /**
- * MICRO-COSM: Bacterial World — Environmental Physics Engine (physics.js)
- * -----------------------------------------------------------------------------
- * Models gas diffusion (Fick's law with soil moisture suppression & ACS gas
- * ratios), Beer-Lambert canopy light attenuation, Q10 tropical soil respiration
- * temperature scaling (Hacopian et al. meta-analysis: tropical Q10 = 2.16),
- * and simple pH buffering physics.
+ * MICRO-COSM: Bacterial World — Regional Diffusion & Homeostasis (physics.js)
+ * Connects BIOME_BASELINES, MAPS_DATA, BIOCHEMISTRY, and GENES cleanly.
  */
-
-const PHYSICS_ENGINE = {
-  // Tropical moist forest soil respiration Q10 (PMC13187268 meta-analysis)
-  TROPICAL_Q10: 2.16,
-  REF_TEMP_C: 24.0,
-
-  /**
-   * Q10 temperature multiplier with thermal denaturation above T_opt.
-   * Thermophiles (heatOptC >= 60) peak around 72°C instead of 28°C.
-   */
-  temperatureFactor(tempC, heatOptC = 27.0) {
-    const tOpt = heatOptC;
-    if (tempC <= tOpt) {
-      return Math.max(0.25, Math.min(2.4, Math.pow(this.TROPICAL_Q10, (tempC - this.REF_TEMP_C) / 10.0) * (heatOptC >= 60 ? 0.45 : 1.0)));
+const PHYSICS = {
+  diffusePools(zonePools, highways, dt, biomeId = 'congo_basin') {
+    const base = getBiomeBaseline(biomeId);
+    const deltas = {};
+    for (const zId of Object.keys(zonePools)) {
+      deltas[zId] = {};
     }
-    // Denaturation roll-off above optimum temperature
-    const over = tempC - tOpt;
-    return Math.max(0.1, Math.exp(-(over * over) / (heatOptC >= 60 ? 450 : 220)));
-  },
 
-  /**
-   * pH activity factor using a bell-like tolerance curve.
-   */
-  phFactor(ph, optPh = 6.2, acidResist = 0.0) {
-    const effectiveWidth = 1.6 + acidResist * 2.2;
-    const diff = Math.abs(ph - optPh);
-    if (diff <= 0.35) return 1.0;
-    return Math.max(0.15, Math.exp(-Math.pow((diff - 0.35) / effectiveWidth, 2)));
-  },
+    for (const hw of highways || []) {
+      const bw = Math.max(0, Math.min(1, Number(hw.bandwidth ?? hw.defaultBw ?? 0)));
+      if (bw <= 0) continue;
+      const poolA = zonePools[hw.a];
+      const poolB = zonePools[hw.b];
+      if (!poolA || !poolB) continue;
 
-  /**
-   * Beer-Lambert light attenuation through overlying canopy biomass.
-   */
-  computeLightPct(baseLightPct, canopyBiomass) {
-    const k = (typeof MAP_LIGHT_DEFAULTS !== 'undefined') ? MAP_LIGHT_DEFAULTS.extinctionK : 0.018;
-    const atten = Math.exp(-k * Math.max(0, canopyBiomass - 25));
-    return Math.max(0, Math.min(100, baseLightPct * atten));
-  },
-
-  /**
-   * Fick's-law gas diffusion between connected zones.
-   * Higher soil moisture reduces air-filled pore space and slows gas exchange.
-   */
-  stepGasDiffusion(mapGas, highways, links, dt) {
-    const ratios = (typeof MAP_GAS_DEFAULTS !== 'undefined')
-      ? MAP_GAS_DEFAULTS.diffusionRatio
-      : { o2: 1.0, co2: 0.7961, ch4: 0.8495, h2s: 0.76 };
-
-    for (const h of links) {
-      const bw = highways[h.id] || 0;
-      if (bw <= 0 || !mapGas[h.a] || !mapGas[h.b]) continue;
-      const ga = mapGas[h.a];
-      const gb = mapGas[h.b];
-      const moisturePenalty = (h.a === 'swamp' || h.b === 'swamp') ? 0.55 : 0.88;
-      for (const gasKey of Object.keys(ratios)) {
-        const diff = (ga[gasKey] - gb[gasKey]) * ratios[gasKey] * bw * moisturePenalty * 0.06 * dt;
-        ga[gasKey] = Math.max(0, ga[gasKey] - diff);
-        gb[gasKey] = Math.max(0, gb[gasKey] + diff);
+      const keys = ['glucose', 'nitrogen', 'biomass', 'waste', 'oxygen', 'co2', 'ch4', 'h2s'];
+      for (const k of keys) {
+        const diff = (poolA[k] || 0) - (poolB[k] || 0);
+        const flux = diff * bw * 0.18 * dt;
+        deltas[hw.a][k] = (deltas[hw.a][k] || 0) - flux;
+        deltas[hw.b][k] = (deltas[hw.b][k] || 0) + flux;
       }
     }
+
+    for (const [zId, d] of Object.entries(deltas)) {
+      const pool = zonePools[zId];
+      for (const [k, v] of Object.entries(d)) {
+        pool[k] = Math.max(0, (pool[k] || 0) + v);
+      }
+      // Gentle homeostasis & decay toward baseline
+      const zBase = base.zones[zId]?.abioticBaseline;
+      if (zBase) {
+        pool.waste = Math.max(0, (pool.waste || 0) - 0.04 * dt * Math.max(0, (pool.waste || 0) - 6) * 0.1);
+        pool.biomass = Math.max(0, (pool.biomass || 0) - 0.015 * dt * Math.max(0, (pool.biomass || 0) - 30) * 0.05);
+        pool.glucose = (pool.glucose || 0) + 0.02 * dt;
+      }
+    }
+  },
+
+  stepZone(zoneState, zonePool, organismsInZone, dt, biomeId = 'congo_basin') {
+    const zDef = getBiomeBaseline(biomeId).zones[zoneState.id];
+    const basePh = zDef ? zDef.abioticBaseline.ph : 6.0;
+    const lightPct = MAPS_DATA.getLightProfile(zoneState.id, biomeId, zoneState.canopyShield || 0);
+
+    let phDelta = 0;
+    for (const org of organismsInZone) {
+      if (!org || org.count <= 0 || org.dormant) continue;
+      const mods = GENES.computeModifiers(org.extraTraits || []);
+      const quorumMult = org.count >= 10 ? 1.15 : 1.0;
+      const netScale = Math.max(0.1, (1 - mods.burden)) * quorumMult * Math.sqrt(org.count) * 0.12 * dt;
+
+      if (org.reactionKey && BIOCHEMISTRY.reactions[org.reactionKey]) {
+        const res = BIOCHEMISTRY.evaluateReaction(org.reactionKey, zonePool, lightPct, netScale);
+        phDelta += res.deltaPh;
+      }
+
+      for (const [res, rate] of Object.entries(mods.bonusRates)) {
+        zonePool[res] = (zonePool[res] || 0) + rate * org.count * dt;
+      }
+      phDelta += mods.phBuffer * dt;
+    }
+
+    // Softly relax pH toward baseline so extreme swings stay recoverable
+    zoneState.ph = Math.max(3.5, Math.min(8.5, (zoneState.ph ?? basePh) + phDelta + (basePh - (zoneState.ph ?? basePh)) * 0.02 * dt));
+    zoneState.o2 = Math.max(0, Math.min(25, zonePool.oxygen ?? (zDef ? zDef.abioticBaseline.o2 : 10)));
+    return { lightPct, phDelta };
   }
 };

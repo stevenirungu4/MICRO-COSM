@@ -1,69 +1,27 @@
 /**
  * MICRO-COSM: Bacterial World — Plasmid & Trait Catalog (genes.js)
- * Modifiers include both ecological benefits and metabolic/fitness trade-offs.
  */
-const GENE_CATALOG = Object.freeze({
-  acid_tolerance: {
-    id: 'acid_tolerance',
-    name: 'Acid Tolerance',
-    burden: 0.08,
-    acidResist: 0.45,
-    phBuffer: 0.003,
-    phageEvasion: 0.0,
-    heatBonusC: 0,
-    bonusRates: {}
-  },
-  eps_biofilm: {
-    id: 'eps_biofilm',
-    name: 'EPS Biofilm',
-    burden: 0.14,
-    acidResist: 0.30,
-    toxinShield: 0.50,
-    phageEvasion: 0.35,
-    heatBonusC: 4,
-    bonusRates: {}
-  },
-  heat_shield: {
-    id: 'heat_shield',
-    name: 'Heat Shield',
-    burden: 0.10,
-    acidResist: 0.05,
-    toxinShield: 0.15,
-    phageEvasion: 0.0,
-    heatBonusC: 28,
-    bonusRates: {}
-  },
-  n2_fixation: {
-    id: 'n2_fixation',
-    name: 'N2 Fixation',
-    burden: 0.16,
-    acidResist: 0.0,
-    toxinShield: 0.0,
-    phageEvasion: 0.0,
-    heatBonusC: 0,
-    bonusRates: { nitrogen: 0.06 }
-  },
-  surface_mimicry: {
-    id: 'surface_mimicry',
-    name: 'Surface Mimicry',
-    burden: 0.12,
-    acidResist: 0.0,
-    toxinShield: 0.10,
-    phageEvasion: 0.60,
-    heatBonusC: 0,
-    bonusRates: {}
-  },
-  siderophores: {
-    id: 'siderophores',
-    name: 'Siderophores',
-    burden: 0.09,
-    acidResist: 0.0,
-    toxinShield: 0.25,
-    phageEvasion: 0.05,
-    heatBonusC: 0,
-    bonusRates: { atp: 0.04 }
-  }
+const BEHAVIOR_ARCHETYPES = Object.freeze({
+  'Producer':         { color: '#34d399', badge: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40' },
+  'Alchemist':        { color: '#38bdf8', badge: 'bg-sky-500/15 text-sky-300 border-sky-500/40' },
+  'Biofilm Defender': { color: '#fbbf24', badge: 'bg-amber-500/15 text-amber-300 border-amber-500/40' },
+  'Acidifier':        { color: '#fb7185', badge: 'bg-rose-500/15 text-rose-300 border-rose-500/40' },
+  'Lytic Hunter':     { color: '#c084fc', badge: 'bg-purple-500/15 text-purple-300 border-purple-500/40' },
+  'Grazer':           { color: '#2dd4bf', badge: 'bg-teal-500/15 text-teal-300 border-teal-500/40' }
 });
+
+const GENE_CATALOG = Object.freeze({
+  acid_tolerance:  { id: 'acid_tolerance',  name: 'Acid Tolerance',  burden: 0.08, acidResist: 0.45, toxinShield: 0.10, phageEvasion: 0.00, heatBonusC: 0,  phBuffer: 0.003, bonusRates: {} },
+  eps_biofilm:     { id: 'eps_biofilm',     name: 'EPS Biofilm',     burden: 0.14, acidResist: 0.30, toxinShield: 0.50, phageEvasion: 0.35, heatBonusC: 4,  phBuffer: 0.001, bonusRates: {} },
+  heat_shield:     { id: 'heat_shield',     name: 'Heat Shield',     burden: 0.10, acidResist: 0.05, toxinShield: 0.15, phageEvasion: 0.00, heatBonusC: 28, phBuffer: 0.000, bonusRates: {} },
+  n2_fixation:     { id: 'n2_fixation',     name: 'N2 Fixation',     burden: 0.16, acidResist: 0.00, toxinShield: 0.00, phageEvasion: 0.00, heatBonusC: 0,  phBuffer: 0.000, bonusRates: { nitrogen: 0.06 } },
+  surface_mimicry: { id: 'surface_mimicry', name: 'Surface Mimicry', burden: 0.12, acidResist: 0.00, toxinShield: 0.10, phageEvasion: 0.60, heatBonusC: 0,  phBuffer: 0.000, bonusRates: {} },
+  siderophores:    { id: 'siderophores',    name: 'Siderophores',    burden: 0.09, acidResist: 0.00, toxinShield: 0.25, phageEvasion: 0.05, heatBonusC: 0,  phBuffer: 0.000, bonusRates: { atp: 0.04 } }
+});
+
+const GENE_LIBRARY = Object.freeze(
+  Object.fromEntries(Object.values(GENE_CATALOG).map(g => [g.name, g]))
+);
 
 const GENES = {
   normalizeId(traitName = '') {
@@ -106,3 +64,17 @@ const GENES = {
     return mods;
   }
 };
+
+function computeTraitProfile(innateTraits = [], extraTraits = []) {
+  const mods = GENES.computeModifiers([...innateTraits, ...extraTraits]);
+  return {
+    fitnessCost: mods.burden,
+    acidResist: mods.acidResist,
+    toxinEfflux: mods.toxinShield,
+    biofilmShield: mods.toxinShield,
+    phageEvade: mods.phageEvasion,
+    heatOptBonus: mods.heatBonusC,
+    phBuffer: mods.phBuffer,
+    bonusRates: mods.bonusRates
+  };
+}

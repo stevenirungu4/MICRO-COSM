@@ -8,10 +8,10 @@
   <meta name="theme-color" content="#070b14" />
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="biomes_baseline.js"></script>
-<script src="maps_data.js"></script>
-<script src="biochemistry.js"></script>
-<script src="genes.js"></script>
-<script src="physics.js"></script>
+  <script src="maps_data.js"></script>
+  <script src="biochemistry.js"></script>
+  <script src="genes.js"></script>
+  <script src="physics.js"></script>
   <style>
     body {
       background-color: #070b14;
@@ -80,8 +80,8 @@
     const TICK_HZ = 10;
 
     let currentTab = 'map';
-    let mapZoom = 'congo'; // 'planet' | 'congo'
-    let mapLens = 'foods'; // 'foods' | 'organisms'
+    let mapZoom = 'congo';
+    let mapLens = 'foods';
     let mapLayers = { terrain: true, canopy: true, fungi: true, heat: false, flows: true };
     let selectedRegion = 'rhizosphere';
     let expandedProfiles = {};
@@ -92,7 +92,7 @@
     let archetypeFilter = 'All';
     let selectedEditorOrg = 'pseudomonas';
     let selectedSpliceGene = 'Surface Mimicry';
-    let popHistory = {}; // { orgId: [last 20 counts] }
+    let popHistory = {};
     let popSampleTimer = 0;
 
     const SCENARIO_PRESETS = {
@@ -171,15 +171,15 @@
     ];
 
     const ORGANISM_DEFS = [
-      { id: 'cyanobacteria', name: 'Cyanobacteria', group: 'bacteria', archetype: 'Producer', role: 'Phototroph (Canopy)', defaultRegion: 'canopy', cost: 4, inputs: {}, outputs: { glucose: 0.55, oxygen: 0.5, biomass: 0.2 }, traits: ['Oxygenic Photosyn', 'EPS Slime'], symbiotic: ['Glomus', 'Pseudomonas'] },
-      { id: 'bradyrhizobium', name: 'Bradyrhizobium', group: 'bacteria', archetype: 'Alchemist', role: 'N-Fixer (Rhizo)', defaultRegion: 'rhizosphere', cost: 5, inputs: { glucose: 0.25 }, outputs: { nitrogen: 0.55, atp: 0.15 }, traits: ['N2 Fixation', 'Nitrogenase'], symbiotic: ['Glomus'] },
-      { id: 'pseudomonas', name: 'Pseudomonas', group: 'bacteria', archetype: 'Alchemist', role: 'Aerobe Alchemist', defaultRegion: 'humus', cost: 5, inputs: { glucose: 0.2, oxygen: 0.2 }, outputs: { atp: 0.35, biomass: 0.25, waste: 0.15 }, traits: ['Siderophores', 'Efflux Pump'], symbiotic: ['Cyanobacteria'] },
-      { id: 'bacillus', name: 'Bacillus subtilis', group: 'bacteria', archetype: 'Biofilm Defender', role: 'Biofilm Mason', defaultRegion: 'humus', cost: 5, inputs: { glucose: 0.2 }, outputs: { biomass: 0.35, atp: 0.2 }, traits: ['EPS Biofilm', 'Endospores'], symbiotic: ['Glomus'] },
-      { id: 'clostridium', name: 'Clostridium', group: 'bacteria', archetype: 'Acidifier', role: 'Anaerobe Sleeper', defaultRegion: 'swamp', cost: 4, inputs: { glucose: 0.3 }, outputs: { atp: 0.3, waste: 0.35 }, traits: ['Fermentation', 'Acid Tolerance'], symbiotic: ['Methanogens'] },
-      { id: 'methanogens', name: 'Methanogens', group: 'bacteria', archetype: 'Alchemist', role: 'Archaea Stabilizer', defaultRegion: 'swamp', cost: 6, inputs: { waste: 0.35 }, outputs: { atp: 0.35, biomass: 0.15 }, traits: ['Methanogenesis', 'Acid Buffering'], symbiotic: ['Clostridium'] },
-      { id: 'thermus', name: 'Thermus aquaticus', group: 'bacteria', archetype: 'Biofilm Defender', role: 'Thermophile (Vent)', defaultRegion: 'hydro_vent', cost: 6, inputs: { nitrogen: 0.1 }, outputs: { atp: 0.45, biomass: 0.2 }, traits: ['Heat Shield', 'Taq Stability', 'Silica Crust'], symbiotic: [] },
-      { id: 'glomus', name: 'Glomus (Mycorrhiza)', group: 'fungi', archetype: 'Biofilm Defender', role: 'Highway Builder', defaultRegion: 'rhizosphere', cost: 6, inputs: { glucose: 0.15 }, outputs: { nitrogen: 0.25, biomass: 0.3 }, traits: ['Glomalin', 'Mycelial Cords'], symbiotic: ['Bradyrhizobium', 'Cyanobacteria'] },
-      { id: 'aspergillus', name: 'Aspergillus niger', group: 'fungi', archetype: 'Acidifier', role: 'Acid Saprotroph', defaultRegion: 'spire', cost: 5, inputs: { biomass: 0.15 }, outputs: { glucose: 0.3, waste: 0.25 }, traits: ['Citric Acid', 'Acid Tolerance'], symbiotic: [] },
+      { id: 'cyanobacteria', name: 'Cyanobacteria', group: 'bacteria', archetype: 'Producer', role: 'Phototroph (Canopy)', reactionKey: 'oxygenic_photosynthesis', defaultRegion: 'canopy', cost: 4, inputs: {}, outputs: { glucose: 0.55, oxygen: 0.5, biomass: 0.2 }, traits: ['Oxygenic Photosyn', 'EPS Slime'], symbiotic: ['Glomus', 'Pseudomonas'] },
+      { id: 'bradyrhizobium', name: 'Bradyrhizobium', group: 'bacteria', archetype: 'Alchemist', role: 'N-Fixer (Rhizo)', reactionKey: 'nitrogen_fixation', defaultRegion: 'rhizosphere', cost: 5, inputs: { glucose: 0.25 }, outputs: { nitrogen: 0.55, atp: 0.15 }, traits: ['N2 Fixation', 'Nitrogenase'], symbiotic: ['Glomus'] },
+      { id: 'pseudomonas', name: 'Pseudomonas', group: 'bacteria', archetype: 'Alchemist', role: 'Aerobe Alchemist', reactionKey: 'aerobic_respiration', defaultRegion: 'humus', cost: 5, inputs: { glucose: 0.2, oxygen: 0.2 }, outputs: { atp: 0.35, biomass: 0.25, waste: 0.15 }, traits: ['Siderophores', 'Efflux Pump'], symbiotic: ['Cyanobacteria'] },
+      { id: 'bacillus', name: 'Bacillus subtilis', group: 'bacteria', archetype: 'Biofilm Defender', role: 'Biofilm Mason', reactionKey: 'aerobic_respiration', defaultRegion: 'humus', cost: 5, inputs: { glucose: 0.2 }, outputs: { biomass: 0.35, atp: 0.2 }, traits: ['EPS Biofilm', 'Endospores'], symbiotic: ['Glomus'] },
+      { id: 'clostridium', name: 'Clostridium', group: 'bacteria', archetype: 'Acidifier', role: 'Anaerobe Sleeper', reactionKey: 'butyric_fermentation', defaultRegion: 'swamp', cost: 4, inputs: { glucose: 0.3 }, outputs: { atp: 0.3, waste: 0.35 }, traits: ['Fermentation', 'Acid Tolerance'], symbiotic: ['Methanogens'] },
+      { id: 'methanogens', name: 'Methanogens', group: 'bacteria', archetype: 'Alchemist', role: 'Archaea Stabilizer', reactionKey: 'methanogenesis', defaultRegion: 'swamp', cost: 6, inputs: { waste: 0.35 }, outputs: { atp: 0.35, biomass: 0.15 }, traits: ['Methanogenesis', 'Acid Buffering'], symbiotic: ['Clostridium'] },
+      { id: 'thermus', name: 'Thermus aquaticus', group: 'bacteria', archetype: 'Biofilm Defender', role: 'Thermophile (Vent)', reactionKey: 'sulfate_reduction', defaultRegion: 'hydro_vent', cost: 6, inputs: { nitrogen: 0.1 }, outputs: { atp: 0.45, biomass: 0.2 }, traits: ['Heat Shield', 'Taq Stability', 'Silica Crust'], symbiotic: [] },
+      { id: 'glomus', name: 'Glomus (Mycorrhiza)', group: 'fungi', archetype: 'Biofilm Defender', role: 'Highway Builder', reactionKey: 'aerobic_respiration', defaultRegion: 'rhizosphere', cost: 6, inputs: { glucose: 0.15 }, outputs: { nitrogen: 0.25, biomass: 0.3 }, traits: ['Glomalin', 'Mycelial Cords'], symbiotic: ['Bradyrhizobium', 'Cyanobacteria'] },
+      { id: 'aspergillus', name: 'Aspergillus niger', group: 'fungi', archetype: 'Acidifier', role: 'Acid Saprotroph', reactionKey: 'citric_acid_dissolution', defaultRegion: 'spire', cost: 5, inputs: { biomass: 0.15 }, outputs: { glucose: 0.3, waste: 0.25 }, traits: ['Citric Acid', 'Acid Tolerance'], symbiotic: [] },
       { id: 't4_phage', name: 'T4 Bacteriophage', group: 'virus', archetype: 'Lytic Hunter', role: 'Lytic Predator', defaultRegion: 'humus', cost: 4, inputs: {}, outputs: { atp: 0.2, nitrogen: 0.2 }, traits: ['Lytic Burst'], symbiotic: [] },
       { id: 'amoebae', name: 'Amoebae', group: 'colonizer', archetype: 'Grazer', role: 'Grazer / Cyst', defaultRegion: 'swamp', cost: 5, inputs: { biomass: 0.15 }, outputs: { nitrogen: 0.35, waste: 0.1 }, traits: ['Phagocytosis'], symbiotic: [] }
     ];
@@ -217,7 +217,7 @@
       { date: 'v3.6', area: 'Active HGT & Baseline Drift', status: 'Done', text: 'Wired extraTraits into simulationTick() and added live Baseline Drift (ΔpH, ΔO₂) comparing against BIOME_BASELINES.' },
       { date: 'v3.7', area: 'Layered Congo Basin Map', status: 'Done', text: 'Upgraded Congo Basin map with stackable toggle layers (Terrain, Canopy Blanket, Fungal Web, pH/O₂ Heat, Flows & Hazards).' },
       { date: 'v3.8', area: 'HTML Shell Recovery', status: 'Done', text: 'Restored full <!DOCTYPE html>, <head>, Tailwind CSS, and <script> wrapper so preview renders cleanly instead of raw code.' },
-      { date: 'v4.0', area: 'Modular Science Upgrade', status: 'Done', text: 'Added maps_data.js (MapGas/MapLight/MapFood), physics.js (ACS gas ratios + tropical Q10=2.16), biochemistry.js (Michaelis-Menten & stoichiometry), genes.js (numeric weights + Surface Mimicry disguise), Scenario Presets, Lab Genome Editor, Population Trend Sparklines, Behavior Archetypes, and Generate Ecosystem Report.' }
+      { date: 'v4.0', area: 'Modular Science Upgrade', status: 'Done', text: 'Wired standalone biomes_baseline.js, maps_data.js, biochemistry.js, genes.js, and physics.js cleanly with zero bundle conflicts, reactionKey hooks, deduplicated diffusion, and async Clipboard export.' }
     ];
 
     /* =====================================================================
@@ -266,7 +266,7 @@
         organisms,
         highways,
         activeFlows: [],
-        eventLog: [`[${formatClock()}] Congo Basin initialized with modular Physics, Biochemistry & Genes v4.0.`],
+        eventLog: [`[${formatClock()}] Congo Basin initialized with standalone modules v4.0.`],
         hgtLog: []
       };
     }
@@ -346,7 +346,7 @@
     }
 
     /* =====================================================================
-     * 3. SIMULATION ENGINE (Physics, Biochemistry, Genes, Quorum, Chemotaxis, HGT)
+     * 3. SIMULATION ENGINE (Standalone Modules)
      * ===================================================================== */
     function getNeighbors(rId) {
       const list = [];
@@ -460,7 +460,7 @@
 
         const profile = (typeof computeTraitProfile === 'function')
           ? computeTraitProfile(def.traits || [], org.extraTraits || [])
-          : { fitnessCost: 0, acidResist: 0, heatOptBonus: 0, toxinEfflux: 0, biofilmShield: 0, nFixRate: 0, photoRate: 0, methaneYield: 0, phBuffer: 0, phageEvade: 0 };
+          : { fitnessCost: 0, acidResist: 0, heatOptBonus: 0, toxinEfflux: 0, biofilmShield: 0, phBuffer: 0, phageEvade: 0, bonusRates: {} };
 
         const heatOptC = 27 + (profile.heatOptBonus || 0);
         const tempMult = (typeof PHYSICS_ENGINE !== 'undefined')
@@ -474,20 +474,11 @@
 
         if (rd.resources.waste > 12 && (profile.biofilmShield + profile.toxinEfflux) < 0.35) eff *= 0.72;
         if (profile.phBuffer > 0 && rd.ph < rDef.ph) rd.ph = Math.min(rDef.ph, rd.ph + profile.phBuffer * dt);
-        if (profile.nFixRate > 0) rd.resources.nitrogen += 0.08 * profile.nFixRate * org.count * dt;
-        if (rDef.light > 40 && profile.photoRate > 0) {
-          const lightPct = (typeof PHYSICS_ENGINE !== 'undefined')
-            ? PHYSICS_ENGINE.computeLightPct(rDef.light, state.regionData.canopy?.resources?.biomass || 25)
-            : rDef.light;
-          const lf = lightPct / 100;
-          rd.resources.glucose += 0.09 * profile.photoRate * lf * org.count * dt;
-          rd.resources.oxygen += 0.09 * profile.photoRate * lf * org.count * dt;
-        }
-        if (profile.methaneYield > 0 && rd.resources.waste > 2) {
-          const conv = Math.min(rd.resources.waste, 0.07 * profile.methaneYield * org.count * dt);
-          rd.resources.waste -= conv;
-          rd.resources.atp += conv * 0.85;
-          if (state.mapGas?.[org.region]) state.mapGas[org.region].ch4 += conv * 0.05;
+
+        if (profile.bonusRates) {
+          for (const [res, rate] of Object.entries(profile.bonusRates)) {
+            rd.resources[res] = (rd.resources[res] || 0) + rate * org.count * dt;
+          }
         }
 
         let scale = org.count * eff * dt * 0.25;
@@ -504,6 +495,15 @@
         }
       }
 
+      if (typeof PHYSICS !== 'undefined' && typeof PHYSICS.diffusePools === 'function') {
+        const pools = {};
+        Object.entries(state.regionData).forEach(([zId, rd]) => { pools[zId] = rd.resources; });
+        const hwList = HIGHWAY_LINKS.map(h => ({ ...h, bandwidth: state.highways[h.id] ?? h.defaultBw }));
+        PHYSICS.diffusePools(pools, hwList, dt);
+      }
+
+      if (typeof syncMicrocosmO2 === 'function') syncMicrocosmO2(state);
+
       popSampleTimer += dt;
       if (popSampleTimer >= 2.0) {
         popSampleTimer = 0;
@@ -515,18 +515,6 @@
         }
       }
 
-      for (const h of HIGHWAY_LINKS) {
-        const bw = state.highways[h.id] || 0;
-        if (bw <= 0) continue;
-        const ra = state.regionData[h.a].resources;
-        const rb = state.regionData[h.b].resources;
-        for (const k of Object.keys(RESOURCE_META)) {
-          const diff = (ra[k] - rb[k]) * bw * 0.08 * dt;
-          ra[k] -= diff;
-          rb[k] += diff;
-        }
-      }
-if (typeof syncMicrocosmO2 === 'function') syncMicrocosmO2(state);
       quorumEffectTimer += dt;
       if (quorumEffectTimer >= 12) {
         quorumEffectTimer = 0;
@@ -956,6 +944,15 @@ if (typeof syncMicrocosmO2 === 'function') syncMicrocosmO2(state);
       showToast(`Removed ${trait} plasmid.`);
     }
 
+    function fallbackCopy(text) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+    }
+
     function generateEcosystemReport() {
       const g = getGlobalResources();
       const lines = [
@@ -974,12 +971,12 @@ if (typeof syncMicrocosmO2 === 'function') syncMicrocosmO2(state);
       const q = ORGANISM_DEFS.filter(d => (state.organisms[d.id]?.count || 0) >= 10);
       lines.push(q.length ? q.map(d => `- ${d.name} (×${state.organisms[d.id].count} in ${state.organisms[d.id].region})`).join('\n') : `- None yet`);
       const text = lines.join('\n');
-      const ta = document.createElement('textarea');
-      ta.value = text;
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand('copy');
-      document.body.removeChild(ta);
+
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        navigator.clipboard.writeText(text).catch(() => fallbackCopy(text));
+      } else {
+        fallbackCopy(text);
+      }
       addEvent('REPORT: Exported Ecosystem Snapshot Report to clipboard.');
       showToast('Ecosystem Report copied to clipboard!');
     }
